@@ -10,7 +10,14 @@ from unittest.mock import MagicMock, patch
 from django.contrib.messages import get_messages
 from django.urls import reverse
 
-from apps.bdc.models import ActionChoices, BonDeCommande, HistoriqueAction, LignePrestation, StatutChoices
+from apps.bdc.models import (
+    ActionChoices,
+    BonDeCommande,
+    HistoriqueAction,
+    LignePrestation,
+    PrixForfaitaire,
+    StatutChoices,
+)
 
 # ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -352,35 +359,220 @@ class TestCreerBDC:
         ).exists()
 
     @patch("apps.bdc.views.default_storage")
-    def test_post_cree_lignes_prestation_depuis_session(
+    def test_post_cree_lignes_prestation_du_formulaire(
         self, mock_storage, client, utilisateur_secretaire, bailleur_gdh
     ):
+        """Le tableau du formulaire (pré-rempli par le PDF) est la source des lignes créées."""
         mock_storage.exists.return_value = False  # Pas de PDF temp
 
+        client.force_login(utilisateur_secretaire)
+        self._set_session(client, numero_bdc="NOUVEAU-004")
+        client.post(
+            reverse("bdc:nouveau"),
+            self._payload(
+                bailleur_gdh,
+                numero_bdc="NOUVEAU-004",
+                prestation_0_reference="PS1402",
+                prestation_0_designation="Peinture murs",
+                prestation_0_unite="m²",
+                prestation_0_quantite="20",
+                prestation_0_prix_unitaire="10",
+                prestation_0_montant="200",
+            ),
+        )
+
+        bdc = BonDeCommande.objects.get(numero_bdc="NOUVEAU-004")
+        lignes = LignePrestation.objects.filter(bdc=bdc)
+        assert lignes.count() == 1
+        assert lignes.first().designation == "Peinture murs"
+        assert lignes.first().reference == "PS1402"
+
+    # ── Lignes de prestation ────────────────────────────────────────────────
+
+    def test_post_enregistre_les_lignes_saisies(self, client, utilisateur_secretaire, bailleur_erilia):
+        """La secrétaire saisit référence, désignation, unité, quantité, PU et total."""
+        client.force_login(utilisateur_secretaire)
+        self._set_session_manuelle(client)
+        client.post(
+            reverse("bdc:nouveau"),
+            self._payload(
+                bailleur_erilia,
+                numero_bdc="MANUEL-LIGNES",
+                prestation_0_reference="PP4-31",
+                prestation_0_designation="Peinture finition A sur murs",
+                prestation_0_unite="FOR",
+                prestation_0_quantite="2",
+                prestation_0_prix_unitaire="180.27",
+                prestation_0_montant="360.54",
+                prestation_1_reference="PP4-43",
+                prestation_1_designation="Peinture plafonds T3",
+                prestation_1_unite="FOR",
+                prestation_1_quantite="1",
+                prestation_1_prix_unitaire="578.03",
+                prestation_1_montant="578.03",
+            ),
+        )
+
+        bdc = BonDeCommande.objects.get(numero_bdc="MANUEL-LIGNES")
+        lignes = list(bdc.lignes_prestation.order_by("ordre"))
+        assert len(lignes) == 2
+        assert lignes[0].reference == "PP4-31"
+        assert lignes[0].designation == "Peinture finition A sur murs"
+        assert lignes[0].unite == "FOR"
+        assert lignes[0].quantite == Decimal("2.00")
+        assert lignes[0].prix_unitaire == Decimal("180.27")
+        assert lignes[0].montant == Decimal("360.54")
+        assert lignes[1].reference == "PP4-43"
+        assert lignes[1].ordre == 1
+
+    def test_post_ignore_les_lignes_vides(self, client, utilisateur_secretaire, bailleur_gdh):
+        """Les lignes laissées vides dans le tableau ne créent pas de prestation."""
+        client.force_login(utilisateur_secretaire)
+        self._set_session(client, numero_bdc="LIGNES-VIDES")
+        client.post(
+            reverse("bdc:nouveau"),
+            self._payload(
+                bailleur_gdh,
+                numero_bdc="LIGNES-VIDES",
+                prestation_0_reference="PS1402",
+                prestation_0_designation="Préparation et mise en peinture",
+                prestation_0_quantite="15",
+                prestation_0_prix_unitaire="11.19",
+                prestation_0_montant="167.85",
+                prestation_1_reference="",
+                prestation_1_designation="",
+                prestation_1_quantite="",
+                prestation_1_prix_unitaire="",
+                prestation_1_montant="",
+            ),
+        )
+
+        bdc = BonDeCommande.objects.get(numero_bdc="LIGNES-VIDES")
+        assert bdc.lignes_prestation.count() == 1
+
+    def test_post_calcule_le_montant_absent(self, client, utilisateur_secretaire, bailleur_gdh):
+        """Sans total saisi, le montant de la ligne vaut quantité × prix unitaire."""
+        client.force_login(utilisateur_secretaire)
+        self._set_session(client, numero_bdc="LIGNES-CALCUL")
+        client.post(
+            reverse("bdc:nouveau"),
+            self._payload(
+                bailleur_gdh,
+                numero_bdc="LIGNES-CALCUL",
+                prestation_0_designation="Peinture murs",
+                prestation_0_unite="m²",
+                prestation_0_quantite="12",
+                prestation_0_prix_unitaire="10.50",
+                prestation_0_montant="",
+            ),
+        )
+
+        ligne = BonDeCommande.objects.get(numero_bdc="LIGNES-CALCUL").lignes_prestation.first()
+        assert ligne.montant == Decimal("126.00")
+
+    def test_post_accepte_la_virgule_decimale(self, client, utilisateur_secretaire, bailleur_gdh):
+        """Un prix saisi à la française (11,19) est correctement enregistré."""
+        client.force_login(utilisateur_secretaire)
+        self._set_session(client, numero_bdc="LIGNES-VIRGULE")
+        client.post(
+            reverse("bdc:nouveau"),
+            self._payload(
+                bailleur_gdh,
+                numero_bdc="LIGNES-VIRGULE",
+                prestation_0_designation="Peinture murs",
+                prestation_0_quantite="15",
+                prestation_0_prix_unitaire="11,19",
+                prestation_0_montant="",
+            ),
+        )
+
+        ligne = BonDeCommande.objects.get(numero_bdc="LIGNES-VIRGULE").lignes_prestation.get()
+        assert ligne.prix_unitaire == Decimal("11.19")
+        assert ligne.montant == Decimal("167.85")
+
+    def test_post_corrige_une_ligne_extraite(self, client, utilisateur_secretaire, bailleur_gdh):
+        """La ligne envoyée par le formulaire prime sur celle extraite du PDF."""
         client.force_login(utilisateur_secretaire)
         session = client.session
         session["bdc_extrait"] = {
             "bailleur_code": "GDH",
-            "numero_bdc": "NOUVEAU-004",
+            "numero_bdc": "LIGNES-CORRIGEES",
             "adresse": "5 Rue des Tests",
             "lignes_prestation": [
                 {
-                    "designation": "Peinture murs",
+                    "code": "PS1402",
+                    "designation": "Designation mal lue",
                     "quantite": "20.00",
                     "unite": "m²",
                     "prix_unitaire": "10.00",
-                    "montant": "200.00",
+                    "montant_ht": "200.00",
                 },
             ],
         }
         session["bdc_extraction_ok"] = True
         session.save()
 
-        client.post(reverse("bdc:nouveau"), self._payload(bailleur_gdh, numero_bdc="NOUVEAU-004"))
-        bdc = BonDeCommande.objects.get(numero_bdc="NOUVEAU-004")
-        lignes = LignePrestation.objects.filter(bdc=bdc)
-        assert lignes.count() == 1
-        assert lignes.first().designation == "Peinture murs"
+        client.post(
+            reverse("bdc:nouveau"),
+            self._payload(
+                bailleur_gdh,
+                numero_bdc="LIGNES-CORRIGEES",
+                prestation_0_reference="PS1402",
+                prestation_0_designation="Préparation et mise en peinture",
+                prestation_0_unite="m²",
+                prestation_0_quantite="15",
+                prestation_0_prix_unitaire="11.19",
+                prestation_0_montant="167.85",
+            ),
+        )
+
+        ligne = BonDeCommande.objects.get(numero_bdc="LIGNES-CORRIGEES").lignes_prestation.get()
+        assert ligne.designation == "Préparation et mise en peinture"
+        assert ligne.quantite == Decimal("15.00")
+
+    def test_get_affiche_les_lignes_extraites_dans_le_tableau(self, client, utilisateur_secretaire, bailleur_gdh):
+        """Les lignes du PDF alimentent le tableau éditable (avec leur référence)."""
+        client.force_login(utilisateur_secretaire)
+        session = client.session
+        session["bdc_extrait"] = {
+            "bailleur_code": "GDH",
+            "numero_bdc": "LIGNES-AFFICHEES",
+            "adresse": "5 Rue des Tests",
+            "lignes_prestation": [
+                {
+                    "code": "PS1402",
+                    "designation": "Préparation et mise en peinture",
+                    "quantite": "15.00",
+                    "unite": "m²",
+                    "prix_unitaire": "11.19",
+                    "montant_ht": "167.85",
+                },
+            ],
+        }
+        session["bdc_extraction_ok"] = True
+        session.save()
+
+        contenu = client.get(reverse("bdc:nouveau")).content.decode()
+        assert "lignes-initiales" in contenu
+        assert "PS1402" in contenu
+        assert "prestation_" in contenu
+
+    def test_get_propose_les_references_de_la_bibliotheque(self, client, utilisateur_secretaire, bailleur_gdh):
+        """Les prix de la bibliothèque sont proposés en autocomplétion, sans virgule décimale."""
+        PrixForfaitaire.objects.create(
+            reference="BIB-01",
+            designation="Peinture plafond",
+            unite="m²",
+            prix_unitaire=Decimal("12.50"),
+        )
+        client.force_login(utilisateur_secretaire)
+        self._set_session(client)
+        contenu = client.get(reverse("bdc:nouveau")).content.decode()
+
+        assert "prix-bibliotheque" in contenu
+        assert "BIB-01" in contenu
+        # Le JS lit data-pu : il doit recevoir un point décimal, pas une virgule
+        assert 'data-pu="12.50"' in contenu
 
     def test_post_redirige_vers_detail(self, client, utilisateur_secretaire, bailleur_gdh):
         client.force_login(utilisateur_secretaire)

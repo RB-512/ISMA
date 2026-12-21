@@ -4,6 +4,7 @@ Vues du workflow BDC Peinture.
 
 import logging
 import os
+import re
 import tempfile
 import uuid
 from datetime import date, timedelta
@@ -336,6 +337,76 @@ def upload_pdf(request):
 # ─── Création BDC ─────────────────────────────────────────────────────────────
 
 
+def _parse_decimal_saisi(valeur):
+    """Comme _parse_decimal, mais tolère la virgule décimale française (11,19)."""
+    if valeur is None:
+        return None
+    return _parse_decimal(str(valeur).replace(",", ".").strip())
+
+
+def _lignes_pour_formulaire(lignes) -> list[dict]:
+    """Normalise des lignes (extraction PDF ou saisie) pour le tableau du formulaire."""
+    normalisees = []
+    for ligne in lignes or []:
+        montant = ligne.get("montant_ht")
+        if montant in (None, ""):
+            montant = ligne.get("montant")
+        normalisees.append(
+            {
+                "reference": ligne.get("reference") or ligne.get("code") or "",
+                "designation": ligne.get("designation") or "",
+                "unite": ligne.get("unite") or "",
+                "quantite": str(ligne.get("quantite") or ""),
+                "prix_unitaire": str(ligne.get("prix_unitaire") or ""),
+                "montant": str(montant or ""),
+            }
+        )
+    return normalisees
+
+
+def _parse_lignes_prestation(post_data) -> list[dict]:
+    """
+    Parse les lignes de prestation saisies dans le formulaire de création.
+
+    Champs attendus : prestation_<i>_reference / _designation / _unite /
+    _quantite / _prix_unitaire / _montant. Les lignes vides sont ignorées,
+    le montant est recalculé (quantité × PU) s'il n'est pas fourni.
+    """
+    indices = set()
+    for cle in post_data:
+        match = re.match(r"^prestation_(\d+)_", cle)
+        if match:
+            indices.add(int(match.group(1)))
+
+    lignes = []
+    for i in sorted(indices):
+        reference = (post_data.get(f"prestation_{i}_reference") or "").strip()
+        designation = (post_data.get(f"prestation_{i}_designation") or "").strip()
+        if not reference and not designation:
+            continue  # ligne laissée vide par la secrétaire
+
+        quantite = _parse_decimal_saisi(post_data.get(f"prestation_{i}_quantite"))
+        prix_unitaire = _parse_decimal_saisi(post_data.get(f"prestation_{i}_prix_unitaire"))
+        montant = _parse_decimal_saisi(post_data.get(f"prestation_{i}_montant"))
+
+        quantite = Decimal("1") if quantite is None else quantite
+        prix_unitaire = Decimal("0") if prix_unitaire is None else prix_unitaire
+        if montant is None:
+            montant = quantite * prix_unitaire
+
+        lignes.append(
+            {
+                "reference": reference[:50],
+                "designation": designation,
+                "unite": (post_data.get(f"prestation_{i}_unite") or "").strip()[:20],
+                "quantite": quantite.quantize(Decimal("0.01")),
+                "prix_unitaire": prix_unitaire.quantize(Decimal("0.01")),
+                "montant": montant.quantize(Decimal("0.01")),
+            }
+        )
+    return lignes
+
+
 def _initial_creation(donnees: dict) -> dict:
     """Convertit les données extraites du PDF en valeurs initiales du formulaire."""
     initial = {cle: valeur for cle, valeur in donnees.items() if valeur not in (None, "")}
@@ -373,7 +444,8 @@ def creer_bdc(request):
 
     contexte = {
         "donnees": donnees,
-        "lignes_session": lignes_session,
+        "lignes_initiales": _lignes_pour_formulaire(lignes_session),
+        "prix_bibliotheque": PrixForfaitaire.objects.filter(actif=True),
         "extraction_ok": request.session.get("bdc_extraction_ok", True),
         "motif_echec": request.session.get("bdc_extraction_motif", ""),
         "pdf_name": request.session.get("bdc_pdf_name", ""),
@@ -391,6 +463,10 @@ def creer_bdc(request):
 
     # POST : création du BDC depuis le formulaire
     form = BonDeCommandeForm(request.POST)
+    lignes_saisies = _parse_lignes_prestation(request.POST)
+    # En cas d'erreur, on réaffiche les lignes telles que saisies, pas celles du PDF
+    contexte["lignes_initiales"] = _lignes_pour_formulaire(lignes_saisies)
+
     if not form.is_valid():
         contexte["form"] = form
         contexte["error_message"] = "Veuillez corriger les champs signalés ci-dessous."
@@ -404,15 +480,16 @@ def creer_bdc(request):
         bdc.statut = StatutChoices.A_TRAITER
         bdc.save()
 
-        # Lignes de prestation depuis la session
-        for i, ligne_data in enumerate(lignes_session):
+        # Lignes de prestation telles que validées dans le formulaire
+        for i, ligne_data in enumerate(lignes_saisies):
             LignePrestation.objects.create(
                 bdc=bdc,
-                designation=ligne_data.get("designation", ""),
-                quantite=Decimal(str(ligne_data.get("quantite", "0"))),
-                unite=ligne_data.get("unite", ""),
-                prix_unitaire=Decimal(str(ligne_data.get("prix_unitaire", "0"))),
-                montant=Decimal(str(ligne_data.get("montant_ht") or ligne_data.get("montant") or "0")),
+                reference=ligne_data["reference"],
+                designation=ligne_data["designation"],
+                quantite=ligne_data["quantite"],
+                unite=ligne_data["unite"],
+                prix_unitaire=ligne_data["prix_unitaire"],
+                montant=ligne_data["montant"],
                 ordre=i,
             )
 

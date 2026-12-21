@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load l10n %}
 
 {% block title %}Nouveau bon de commande — ISMA{% endblock %}
 
@@ -119,37 +120,119 @@
             </div>
         </section>
 
-        {# ── Prestations extraites (lecture seule) ── #}
-        <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
-            <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-3">Prestations</h2>
-            {% if lignes_session %}
-            <table class="min-w-full divide-y divide-[var(--color-border)]">
-                <thead>
-                    <tr class="bg-primary/5 dark:bg-white/5">
-                        <th class="text-left px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">D&eacute;signation</th>
-                        <th class="text-right px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Qt&eacute;</th>
-                        <th class="px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Unit&eacute;</th>
-                        <th class="text-right px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">P.U. HT</th>
-                        <th class="text-right px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Montant HT</th>
-                    </tr>
-                </thead>
-                <tbody class="divide-y divide-[var(--color-border)]">
-                    {% for ligne in lignes_session %}
-                    <tr>
-                        <td class="px-3 py-2 text-sm text-[var(--color-text)]">{{ ligne.designation }}</td>
-                        <td class="px-3 py-2 text-sm text-right font-mono text-[var(--color-text)]">{{ ligne.quantite }}</td>
-                        <td class="px-3 py-2 text-sm text-[var(--color-text)]">{{ ligne.unite }}</td>
-                        <td class="px-3 py-2 text-sm text-right font-mono text-[var(--color-text)]">{{ ligne.prix_unitaire }} &euro;</td>
-                        <td class="px-3 py-2 text-sm text-right font-mono text-[var(--color-text)]">{{ ligne.montant_ht }} &euro;</td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
-            {% else %}
-            <p class="text-sm text-[var(--color-text-muted)]">
-                Aucune prestation d&eacute;taill&eacute;e. Le montant HT ci-dessus suffit pour enregistrer le bon.
+        {# ── Prestations (saisie / correction ligne à ligne) ── #}
+        {{ lignes_initiales|json_script:"lignes-initiales" }}
+        <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5"
+                 x-data="{
+                     lignes: JSON.parse(document.getElementById('lignes-initiales').textContent),
+                     init() { if (this.lignes.length === 0) this.ajouter(); },
+                     ajouter() {
+                         this.lignes.push({ reference: '', designation: '', unite: '', quantite: '1', prix_unitaire: '', montant: '' });
+                     },
+                     retirer(idx) {
+                         this.lignes.splice(idx, 1);
+                         if (this.lignes.length === 0) this.ajouter();
+                     },
+                     recalc(l) {
+                         const q = parseFloat(l.quantite), pu = parseFloat(l.prix_unitaire);
+                         if (!isNaN(q) &amp;&amp; !isNaN(pu)) l.montant = (q * pu).toFixed(2);
+                     },
+                     appliquerReference(l) {
+                         const opt = Array.from(document.querySelectorAll('#prix-bibliotheque option'))
+                                          .find(o => o.value === l.reference);
+                         if (!opt) return;
+                         if (!l.designation) l.designation = opt.dataset.des || '';
+                         if (!l.unite) l.unite = opt.dataset.unite || '';
+                         if (!l.prix_unitaire) l.prix_unitaire = opt.dataset.pu || '';
+                         this.recalc(l);
+                     },
+                     get total() {
+                         return this.lignes.reduce((s, l) => s + (parseFloat(l.montant) || 0), 0).toFixed(2);
+                     },
+                     reporterTotal() {
+                         const champ = document.getElementById('id_montant_ht');
+                         if (champ) champ.value = this.total;
+                     }
+                 }">
+            <div class="flex items-center justify-between mb-1">
+                <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Prestations</h2>
+                <button type="button" @click="ajouter()"
+                        class="px-3 py-1.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text)] text-xs font-medium rounded-lg hover:bg-accent/10 transition-colors">
+                    + Ajouter une ligne
+                </button>
+            </div>
+            <p class="text-xs text-[var(--color-text-muted)] mb-4">
+                La r&eacute;f&eacute;rence du prix au bordereau permet les statistiques par march&eacute;.
+                Saisir une r&eacute;f&eacute;rence connue de la biblioth&egrave;que remplit automatiquement
+                la d&eacute;signation, l'unit&eacute; et le prix unitaire.
             </p>
-            {% endif %}
+
+            {# Références connues : alimente l'autocomplétion du champ Réf. #}
+            <datalist id="prix-bibliotheque">
+                {% for p in prix_bibliotheque %}
+                <option value="{{ p.reference }}" data-des="{{ p.designation }}" data-unite="{{ p.unite }}" data-pu="{{ p.prix_unitaire|unlocalize }}">{{ p.designation }}</option>
+                {% endfor %}
+            </datalist>
+
+            <div class="overflow-x-auto">
+                <table class="w-full table-fixed min-w-[900px] divide-y divide-[var(--color-border)]">
+                    <thead>
+                        <tr class="bg-primary/5 dark:bg-white/5">
+                            <th class="w-28 text-left px-2 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">R&eacute;f. prix</th>
+                            <th class="text-left px-2 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">D&eacute;signation</th>
+                            <th class="w-16 text-left px-2 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Unit&eacute;</th>
+                            <th class="w-20 text-left px-2 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Qt&eacute;</th>
+                            <th class="w-24 text-left px-2 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">P.U. HT</th>
+                            <th class="w-28 text-left px-2 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Montant HT</th>
+                            <th class="w-8"></th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-[var(--color-border)]">
+                        <template x-for="(l, idx) in lignes" :key="idx">
+                            <tr>
+                                <td class="px-2 py-2 align-top">
+                                    <input type="text" list="prix-bibliotheque" x-model="l.reference"
+                                           @change="appliquerReference(l)"
+                                           :name="'prestation_' + idx + '_reference'" placeholder="PP4-31">
+                                </td>
+                                <td class="px-2 py-2 align-top">
+                                    <input type="text" x-model="l.designation"
+                                           :name="'prestation_' + idx + '_designation'" placeholder="Peinture murs et plafonds">
+                                </td>
+                                <td class="px-2 py-2 align-top">
+                                    <input type="text" x-model="l.unite"
+                                           :name="'prestation_' + idx + '_unite'" placeholder="m&sup2;">
+                                </td>
+                                <td class="px-2 py-2 align-top">
+                                    <input type="number" step="0.01" min="0" x-model="l.quantite" @input="recalc(l)"
+                                           :name="'prestation_' + idx + '_quantite'">
+                                </td>
+                                <td class="px-2 py-2 align-top">
+                                    <input type="number" step="0.01" min="0" x-model="l.prix_unitaire" @input="recalc(l)"
+                                           :name="'prestation_' + idx + '_prix_unitaire'">
+                                </td>
+                                <td class="px-2 py-2 align-top">
+                                    <input type="number" step="0.01" min="0" x-model="l.montant"
+                                           :name="'prestation_' + idx + '_montant'">
+                                </td>
+                                <td class="px-2 py-2 align-top text-center">
+                                    <button type="button" @click="retirer(idx)"
+                                            class="text-danger hover:opacity-70 text-sm" title="Supprimer la ligne">&#10005;</button>
+                                </td>
+                            </tr>
+                        </template>
+                    </tbody>
+                </table>
+            </div>
+
+            <div class="flex items-center justify-end gap-4 mt-3 pt-3 border-t border-[var(--color-border)] text-sm">
+                <span class="text-[var(--color-text-muted)]">Total des lignes</span>
+                <span class="font-mono font-semibold text-[var(--color-text)]" x-text="total + ' €'"></span>
+                <button type="button" @click="reporterTotal()"
+                        class="px-3 py-1.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text)] text-xs font-medium rounded-lg hover:bg-accent/10 transition-colors">
+                    Reporter dans Montant HT
+                </button>
+            </div>
         </section>
 
         {# ── Enregistrer (bas de page) ── #}

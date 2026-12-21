@@ -20,6 +20,10 @@ import pdfplumber
 
 from .base import PDFParser
 
+# Code du prix au bordereau, entre parentheses : (PS1402), (M-P4), (PP4-31)...
+# Au moins une majuscule ou un chiffre, pas de minuscules (evite "(2 couches)").
+CODE_PRIX_PATTERN = re.compile(r"\(([A-Z0-9][A-Z0-9\-_/.]{1,19})\)")
+
 
 class GDHParser(PDFParser):
     """
@@ -132,7 +136,19 @@ class GDHParser(PDFParser):
         if ligne_courante is not None:
             lignes.append(ligne_courante)
 
+        # Le code du prix au bordereau est entre parentheses dans la designation
+        # GDH (ex: "M-P : preparation et mise en peinture (PS1402)").
+        for ligne in lignes:
+            if not ligne.get("code"):
+                ligne["code"] = self._extraire_code_prix(ligne["designation"])
+
         return lignes
+
+    @staticmethod
+    def _extraire_code_prix(designation: str) -> str:
+        """Retourne le code du prix au bordereau trouve entre parentheses, sinon ''."""
+        match = CODE_PRIX_PATTERN.search(designation or "")
+        return match.group(1) if match else ""
 
     def _trouver_cellule_prestations(self, tables: list) -> str:
         """Trouve les cellules contenant les lignes de prestation dans la table GDH.

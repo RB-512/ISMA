@@ -336,6 +336,13 @@ class LignePrestation(models.Model):
         related_name="lignes_prestation",
         verbose_name="BDC",
     )
+    reference = models.CharField(
+        max_length=50,
+        blank=True,
+        db_index=True,
+        verbose_name="Référence prix",
+        help_text="Code du prix au bordereau du marché. Ex: PP4-31, PS1402",
+    )
     designation = models.TextField(verbose_name="Désignation")
     quantite = models.DecimalField(max_digits=10, decimal_places=2, verbose_name="Quantité")
     unite = models.CharField(max_length=20, blank=True, verbose_name="Unité")
@@ -349,7 +356,8 @@ class LignePrestation(models.Model):
         ordering = ["ordre"]
 
     def __str__(self) -> str:
-        return f"{self.designation} — {self.quantite} {self.unite} — {self.montant} €"
+        prefixe = f"{self.reference} — " if self.reference else ""
+        return f"{prefixe}{self.designation} — {self.quantite} {self.unite} — {self.montant} €"
 
 
 # ─── LigneForfaitAttribution ────────────────────────────────────────────────

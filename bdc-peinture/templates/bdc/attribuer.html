@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load l10n %}
 
 {% block title %}{% if reattribution %}Réattribuer{% else %}Attribuer{% endif %} BDC {{ bdc.numero_bdc }} — ISMA{% endblock %}
 
@@ -111,7 +112,7 @@
                                 <select x-ref="prixSelect" class="w-full px-3 py-2 text-sm border border-[var(--color-border)] rounded-lg bg-[var(--color-surface-card)] text-[var(--color-text)]">
                                     <option value="">— Choisir —</option>
                                     {% for p in prix_forfaitaires %}
-                                    <option value="{{ p.pk }}" data-pu="{{ p.prix_unitaire }}" data-ref="{{ p.reference }}" data-des="{{ p.designation }}" data-unite="{{ p.unite }}">{{ p.reference }} — {{ p.designation }} ({{ p.prix_unitaire }} €/{{ p.unite }})</option>
+                                    <option value="{{ p.pk }}" data-pu="{{ p.prix_unitaire|unlocalize }}" data-ref="{{ p.reference }}" data-des="{{ p.designation }}" data-unite="{{ p.unite }}">{{ p.reference }} — {{ p.designation }} ({{ p.prix_unitaire }} €/{{ p.unite }})</option>
                                     {% endfor %}
                                 </select>
                             </div>

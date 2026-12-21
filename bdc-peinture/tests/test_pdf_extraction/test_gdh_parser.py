@@ -174,6 +174,24 @@ def test_extraire_lignes_prestation(mock_open):
 
 
 @patch("apps.pdf_extraction.gdh_parser.pdfplumber.open")
+def test_extraire_code_prix_depuis_designation(mock_open):
+    """Le code du prix au bordereau GDH est entre parenthèses dans la désignation."""
+    mock_open.return_value = _mock_pdf(TEXTE_GDH_PAGE1, TEXTE_GDH_PAGE2, TABLE_P1)
+    lignes = GDHParser(PDF_FICTIF).extraire()["lignes_prestation"]
+    assert lignes[0]["code"] == "PS1402"
+
+
+def test_extraire_code_prix_cas_limites():
+    """Seuls les codes en majuscules/chiffres sont retenus, pas le texte libre."""
+    extraire = GDHParser._extraire_code_prix
+    assert extraire("M-P : mise en peinture (PS1402)") == "PS1402"
+    assert extraire("Peinture (PP4-31) finition") == "PP4-31"
+    assert extraire("Peinture (2 couches) sur murs") == ""
+    assert extraire("Peinture sans code") == ""
+    assert extraire("") == ""
+
+
+@patch("apps.pdf_extraction.gdh_parser.pdfplumber.open")
 def test_extraire_occupant(mock_open):
     mock_open.return_value = _mock_pdf(TEXTE_GDH_PAGE1, TEXTE_GDH_PAGE2, TABLE_P1)
     result = GDHParser(PDF_FICTIF).extraire()
