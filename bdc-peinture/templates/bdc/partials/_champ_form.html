@@ -1,0 +1,13 @@
+{# Rendu standard d'un champ de formulaire : label, widget, erreurs, aide. #}
+<div>
+    <label for="{{ champ.id_for_label }}">
+        {{ champ.label }}{% if champ.field.required %} <span class="text-red-500">*</span>{% endif %}
+    </label>
+    {{ champ }}
+    {% if champ.errors %}
+    <p class="mt-1 text-xs text-red-500">{{ champ.errors|join:", " }}</p>
+    {% endif %}
+    {% if champ.help_text %}
+    <p class="mt-1 text-xs text-[var(--color-text-muted)]">{{ champ.help_text }}</p>
+    {% endif %}
+</div>

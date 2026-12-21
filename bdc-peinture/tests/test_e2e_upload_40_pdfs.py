@@ -183,38 +183,22 @@ def step_upload(page, pdf_path, result):
 
 
 def step_verify_extraction(page, result):
-    """Verifie les donnees extraites sur /nouveau/."""
-    # Extraire le numero BDC depuis le titre h1
-    h1 = page.locator("h1").first
-    h1_text = h1.inner_text()
-    match = re.search(r"n[°o]?\s*(\S+)", h1_text)
-    if match:
-        result.numero_bdc = match.group(1)
+    """Verifie les donnees extraites dans le formulaire de /nouveau/ (champs editables)."""
+    # Le formulaire est pre-rempli par l'extraction : on lit la valeur des champs
+    result.numero_bdc = page.locator("#id_numero_bdc").input_value().strip()
 
-    # Extraire le bailleur depuis le paragraphe sous le h1
-    p_bailleur = page.locator("h1 + p").first
-    if p_bailleur.count():
-        bailleur_text = p_bailleur.inner_text().strip()
-        if bailleur_text and bailleur_text != "—":
-            result.bailleur_extrait = bailleur_text.split("—")[0].strip()
-        else:
-            result.champs_manquants.append("Bailleur")
+    # Bailleur : option selectionnee dans la liste deroulante
+    bailleur_select = page.locator("#id_bailleur")
+    if bailleur_select.count():
+        selected = bailleur_select.locator("option:checked").first
+        if selected.count():
+            result.bailleur_extrait = selected.inner_text().strip()
+    if not result.bailleur_extrait:
+        result.champs_manquants.append("Bailleur")
 
-    # Extraire l'adresse : <div> contenant <dt>Adresse</dt> <dd>...</dd>
-    dt_adresse = page.locator("dt:has-text('Adresse')").first
-    if dt_adresse.count():
-        # Le dd est frère du dt dans le même <div>
-        parent_div = dt_adresse.locator("..")
-        dd_adresse = parent_div.locator("dd").first
-        if dd_adresse.count():
-            adresse_text = dd_adresse.inner_text().strip()
-            if adresse_text and adresse_text != "—":
-                result.adresse = adresse_text
-            else:
-                result.champs_manquants.append("Adresse")
-        else:
-            result.champs_manquants.append("Adresse")
-    else:
+    # Adresse
+    result.adresse = page.locator("#id_adresse").input_value().strip()
+    if not result.adresse:
         result.champs_manquants.append("Adresse")
 
     # Compter les lignes de prestation
@@ -224,8 +208,8 @@ def step_verify_extraction(page, result):
         result.champs_manquants.append("Lignes de prestation")
 
     # Verifier qu'on a au moins un numero BDC
-    if not result.numero_bdc or result.numero_bdc == "—":
-        raise RuntimeError(f"Numero BDC non extrait (h1: {h1_text})")
+    if not result.numero_bdc:
+        raise RuntimeError("Numero BDC non extrait (champ numero_bdc vide)")
 
     result.extraction_ok = len(result.champs_manquants) == 0
 

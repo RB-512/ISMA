@@ -99,18 +99,42 @@ class TestUploadPDF:
 
     @patch("apps.bdc.views.detecter_parser")
     @patch("apps.bdc.views.default_storage")
-    def test_post_pdf_inconnu_affiche_erreur(self, mock_storage, mock_detect, client, utilisateur_secretaire):
+    def test_post_pdf_inconnu_redirige_vers_saisie_manuelle(
+        self, mock_storage, mock_detect, client, utilisateur_secretaire
+    ):
+        """PDF non reconnu : pas d'erreur bloquante, on bascule sur la saisie à la main."""
         from apps.pdf_extraction.detector import PDFTypeInconnu
 
         mock_detect.side_effect = PDFTypeInconnu(
             "Type de PDF non reconnu pour 'test.pdf'. Formats supportés : GDH, ERILIA"
         )
+        mock_storage.save.return_value = "tmp/fake-uuid.pdf"
         client.force_login(utilisateur_secretaire)
         pdf = _fake_pdf_file()
         response = client.post(reverse("bdc:upload"), {"pdf_file": pdf})
-        assert response.status_code == 200
+
+        assert response.status_code == 302
+        assert response.url == reverse("bdc:nouveau")
+        session = client.session
+        assert session["bdc_extrait"] == {}
+        assert session["bdc_extraction_ok"] is False
+        assert "non reconnu" in session["bdc_extraction_motif"]
         msgs = list(get_messages(response.wsgi_request))
-        assert any("non reconnu" in str(m) for m in msgs)
+        assert any("saisissez le bon à la main" in str(m) for m in msgs)
+
+    @patch("apps.bdc.views.detecter_parser")
+    @patch("apps.bdc.views.default_storage")
+    def test_post_pdf_inconnu_conserve_le_pdf(self, mock_storage, mock_detect, client, utilisateur_secretaire):
+        """Le PDF non reconnu est tout de même stocké pour être joint au bon."""
+        from apps.pdf_extraction.detector import PDFTypeInconnu
+
+        mock_detect.side_effect = PDFTypeInconnu("Type de PDF non reconnu")
+        mock_storage.save.return_value = "tmp/fake-uuid.pdf"
+        client.force_login(utilisateur_secretaire)
+        client.post(reverse("bdc:upload"), {"pdf_file": _fake_pdf_file()})
+
+        assert mock_storage.save.called
+        assert client.session["bdc_pdf_name"] == "test.pdf"
 
     @patch("apps.bdc.views.detecter_parser")
     @patch("apps.bdc.views.default_storage")
@@ -135,22 +159,27 @@ class TestUploadPDF:
 
     @patch("apps.bdc.views.detecter_parser")
     @patch("apps.bdc.views.default_storage")
-    def test_post_exception_generique_affiche_erreur(self, mock_storage, mock_detect, client, utilisateur_secretaire):
+    def test_post_exception_generique_bascule_en_saisie_manuelle(
+        self, mock_storage, mock_detect, client, utilisateur_secretaire
+    ):
+        """PDF illisible : on bascule sur la saisie à la main plutôt que de refuser le fichier."""
         mock_detect.side_effect = Exception("pdfplumber crash")
+        mock_storage.save.return_value = "tmp/fake-uuid.pdf"
         client.force_login(utilisateur_secretaire)
-        pdf = _fake_pdf_file()
-        response = client.post(reverse("bdc:upload"), {"pdf_file": pdf})
-        assert response.status_code == 200
-        msgs = list(get_messages(response.wsgi_request))
-        assert any("corrompu" in str(m) for m in msgs)
+        response = client.post(reverse("bdc:upload"), {"pdf_file": _fake_pdf_file()})
+
+        assert response.status_code == 302
+        assert response.url == reverse("bdc:nouveau")
+        assert client.session["bdc_extraction_ok"] is False
+        assert "corrompu" in client.session["bdc_extraction_motif"]
 
 
 # ─── Tests creer_bdc ──────────────────────────────────────────────────────────
 
 
 class TestCreerBDC:
-    def _set_session(self, client, numero_bdc="NOUVEAU-001", bailleur_code="GDH", **extra):
-        """Met les données extraites en session pour simuler un import PDF."""
+    def _set_session(self, client, numero_bdc="NOUVEAU-001", bailleur_code="GDH", extraction_ok=True, **extra):
+        """Met les données extraites en session pour simuler un import PDF réussi."""
         session = client.session
         session["bdc_extrait"] = {
             "bailleur_code": bailleur_code,
@@ -159,7 +188,29 @@ class TestCreerBDC:
             "lignes_prestation": [],
             **extra,
         }
+        session["bdc_extraction_ok"] = extraction_ok
         session.save()
+
+    def _set_session_manuelle(self, client, motif="Type de PDF non reconnu"):
+        """Simule un PDF importé mais non reconnu : formulaire vierge, saisie à la main."""
+        session = client.session
+        session["bdc_extrait"] = {}
+        session["bdc_extraction_ok"] = False
+        session["bdc_extraction_motif"] = motif
+        session["bdc_pdf_name"] = "bon_inconnu.pdf"
+        session.save()
+
+    def _payload(self, bailleur, numero_bdc="NOUVEAU-001", **extra):
+        """Données POST minimales du formulaire de création."""
+        data = {
+            "numero_bdc": numero_bdc,
+            "bailleur": str(bailleur.pk),
+            "adresse": "2 Rue des Tests",
+        }
+        data.update(extra)
+        return data
+
+    # ── GET ──────────────────────────────────────────────────────────────────
 
     def test_get_sans_session_redirige_vers_upload(self, client, utilisateur_secretaire):
         client.force_login(utilisateur_secretaire)
@@ -167,40 +218,132 @@ class TestCreerBDC:
         assert response.status_code == 302
         assert response.url == reverse("bdc:upload")
 
-    def test_get_avec_session_affiche_donnees(self, client, utilisateur_secretaire, bailleur_gdh):
+    def test_get_avec_session_affiche_formulaire_prerempli(self, client, utilisateur_secretaire, bailleur_gdh):
         client.force_login(utilisateur_secretaire)
         self._set_session(client, numero_bdc="450099", adresse="1 Rue du Test")
         response = client.get(reverse("bdc:nouveau"))
+        contenu = response.content.decode()
+
         assert response.status_code == 200
-        assert "450099" in response.content.decode()
-        assert "Enregistrer" in response.content.decode()
+        # Les données extraites sont dans des champs modifiables, pas en lecture seule
+        assert 'name="numero_bdc"' in contenu
+        assert 'value="450099"' in contenu
+        assert 'name="adresse"' in contenu
+        assert "Enregistrer" in contenu
+
+    def test_get_preselectionne_le_bailleur_extrait(self, client, utilisateur_secretaire, bailleur_gdh):
+        client.force_login(utilisateur_secretaire)
+        self._set_session(client)
+        response = client.get(reverse("bdc:nouveau"))
+        assert f'value="{bailleur_gdh.pk}" selected' in response.content.decode()
+
+    def test_get_bailleur_inconnu_averti_sans_bloquer(self, client, utilisateur_secretaire, bailleur_gdh):
+        """Un code bailleur absent de la base n'empêche plus d'arriver sur le formulaire."""
+        client.force_login(utilisateur_secretaire)
+        self._set_session(client, bailleur_code="INCONNU")
+        response = client.get(reverse("bdc:nouveau"))
+
+        assert response.status_code == 200
+        msgs = list(get_messages(response.wsgi_request))
+        assert any("introuvable" in str(m) for m in msgs)
+
+    def test_get_pdf_non_reconnu_affiche_saisie_manuelle(self, client, utilisateur_secretaire, bailleur_gdh):
+        client.force_login(utilisateur_secretaire)
+        self._set_session_manuelle(client)
+        response = client.get(reverse("bdc:nouveau"))
+        contenu = response.content.decode()
+
+        assert response.status_code == 200
+        assert "saisie" in contenu.lower()
+        assert 'name="numero_bdc"' in contenu
+        assert "bon_inconnu.pdf" in contenu
 
     def test_cdt_can_access_nouveau(self, client, utilisateur_cdt):
         client.force_login(utilisateur_cdt)
         response = client.get(reverse("bdc:nouveau"))
         assert response.status_code == 302
 
+    # ── POST ─────────────────────────────────────────────────────────────────
+
     def test_post_doublon_affiche_erreur(self, client, utilisateur_secretaire, bdc_a_traiter, bailleur_gdh):
         client.force_login(utilisateur_secretaire)
         self._set_session(client, numero_bdc=bdc_a_traiter.numero_bdc)
-        response = client.post(reverse("bdc:nouveau"))
+        response = client.post(
+            reverse("bdc:nouveau"),
+            self._payload(bailleur_gdh, numero_bdc=bdc_a_traiter.numero_bdc),
+        )
         assert response.status_code == 200
         assert BonDeCommande.objects.filter(numero_bdc=bdc_a_traiter.numero_bdc).count() == 1
         assert "existe déjà" in response.content.decode()
 
+    def test_post_champs_obligatoires_manquants_affiche_erreurs(self, client, utilisateur_secretaire, bailleur_gdh):
+        client.force_login(utilisateur_secretaire)
+        self._set_session(client)
+        response = client.post(reverse("bdc:nouveau"), {"numero_bdc": "", "bailleur": "", "adresse": ""})
+
+        assert response.status_code == 200
+        assert BonDeCommande.objects.count() == 0
+        assert "obligatoire" in response.content.decode()
+
     def test_post_cree_bdc_a_traiter(self, client, utilisateur_secretaire, bailleur_gdh):
         client.force_login(utilisateur_secretaire)
         self._set_session(client)
-        response = client.post(reverse("bdc:nouveau"))
+        response = client.post(reverse("bdc:nouveau"), self._payload(bailleur_gdh))
+
         assert response.status_code == 302
         bdc = BonDeCommande.objects.get(numero_bdc="NOUVEAU-001")
         assert bdc.statut == StatutChoices.A_TRAITER
         assert bdc.cree_par == utilisateur_secretaire
+        assert bdc.bailleur == bailleur_gdh
+
+    def test_post_enregistre_les_corrections_de_la_secretaire(self, client, utilisateur_secretaire, bailleur_gdh):
+        """La valeur saisie dans le formulaire prime sur celle extraite du PDF."""
+        client.force_login(utilisateur_secretaire)
+        self._set_session(client, numero_bdc="NOUVEAU-002", adresse="Adresse mal lue par le parser")
+        client.post(
+            reverse("bdc:nouveau"),
+            self._payload(
+                bailleur_gdh,
+                numero_bdc="NOUVEAU-002",
+                adresse="12 Avenue Corrigée",
+                ville="AVIGNON",
+                code_postal="84000",
+                montant_ht="1250.50",
+            ),
+        )
+
+        bdc = BonDeCommande.objects.get(numero_bdc="NOUVEAU-002")
+        assert bdc.adresse == "12 Avenue Corrigée"
+        assert bdc.ville == "AVIGNON"
+        assert bdc.code_postal == "84000"
+        assert bdc.montant_ht == Decimal("1250.50")
+
+    def test_post_saisie_manuelle_sans_extraction(self, client, utilisateur_secretaire, bailleur_erilia):
+        """Bon non reconnu : tout est saisi à la main, le BDC est créé normalement."""
+        client.force_login(utilisateur_secretaire)
+        self._set_session_manuelle(client)
+        response = client.post(
+            reverse("bdc:nouveau"),
+            self._payload(
+                bailleur_erilia,
+                numero_bdc="MANUEL-001",
+                adresse="3 Rue Saisie Libre",
+                objet_travaux="Remise en peinture complète",
+                montant_ht="900.00",
+            ),
+        )
+
+        assert response.status_code == 302
+        bdc = BonDeCommande.objects.get(numero_bdc="MANUEL-001")
+        assert bdc.bailleur == bailleur_erilia
+        assert bdc.objet_travaux == "Remise en peinture complète"
+        assert bdc.statut == StatutChoices.A_TRAITER
 
     def test_post_cree_historique_creation(self, client, utilisateur_secretaire, bailleur_gdh):
         client.force_login(utilisateur_secretaire)
         self._set_session(client, numero_bdc="NOUVEAU-003")
-        client.post(reverse("bdc:nouveau"))
+        client.post(reverse("bdc:nouveau"), self._payload(bailleur_gdh, numero_bdc="NOUVEAU-003"))
+
         bdc = BonDeCommande.objects.get(numero_bdc="NOUVEAU-003")
         assert HistoriqueAction.objects.filter(
             bdc=bdc,
@@ -230,9 +373,10 @@ class TestCreerBDC:
                 },
             ],
         }
+        session["bdc_extraction_ok"] = True
         session.save()
 
-        client.post(reverse("bdc:nouveau"))
+        client.post(reverse("bdc:nouveau"), self._payload(bailleur_gdh, numero_bdc="NOUVEAU-004"))
         bdc = BonDeCommande.objects.get(numero_bdc="NOUVEAU-004")
         lignes = LignePrestation.objects.filter(bdc=bdc)
         assert lignes.count() == 1
@@ -241,10 +385,20 @@ class TestCreerBDC:
     def test_post_redirige_vers_detail(self, client, utilisateur_secretaire, bailleur_gdh):
         client.force_login(utilisateur_secretaire)
         self._set_session(client, numero_bdc="NOUVEAU-005")
-        response = client.post(reverse("bdc:nouveau"))
+        response = client.post(reverse("bdc:nouveau"), self._payload(bailleur_gdh, numero_bdc="NOUVEAU-005"))
+
         assert response.status_code == 302
         bdc = BonDeCommande.objects.get(numero_bdc="NOUVEAU-005")
         assert response.url == reverse("bdc:detail", kwargs={"pk": bdc.pk})
+
+    def test_post_nettoie_la_session(self, client, utilisateur_secretaire, bailleur_gdh):
+        client.force_login(utilisateur_secretaire)
+        self._set_session(client, numero_bdc="NOUVEAU-006")
+        client.post(reverse("bdc:nouveau"), self._payload(bailleur_gdh, numero_bdc="NOUVEAU-006"))
+
+        session = client.session
+        assert "bdc_extrait" not in session
+        assert "bdc_extraction_ok" not in session
 
     def test_post_sans_session_redirige_vers_upload(self, client, utilisateur_secretaire):
         client.force_login(utilisateur_secretaire)

@@ -28,7 +28,7 @@ from apps.accounts.decorators import group_required
 from apps.pdf_extraction.detector import PDFTypeInconnu, detecter_parser
 
 from .filters import BonDeCommandeFilter
-from .forms import AttributionForm, BDCEditionForm
+from .forms import AttributionForm, BDCEditionForm, BonDeCommandeForm
 from .models import (
     ActionChoices,
     Bailleur,
@@ -266,7 +266,11 @@ def liste_bdc(request):
 def upload_pdf(request):
     """
     GET  → Affiche le formulaire d'upload.
-    POST → Extrait les données du PDF, stocke en session, redirige vers creer_bdc.
+    POST → Analyse le PDF, stocke le résultat en session, redirige vers creer_bdc.
+
+    Flux unique : reconnu ou non, le PDF mène toujours à l'écran « Nouveau bon de
+    commande ». Si l'extraction échoue, le formulaire s'ouvre vide pour une saisie
+    à la main — le PDF reste joint au bon.
     """
     if request.method == "GET":
         return render(request, "bdc/upload.html")
@@ -287,6 +291,8 @@ def upload_pdf(request):
 
     # Écriture dans un fichier temporaire (pdfplumber nécessite un chemin)
     tmp_fd, tmp_path = tempfile.mkstemp(suffix=".pdf")
+    donnees = None
+    motif_echec = ""
     try:
         with os.fdopen(tmp_fd, "wb") as tmp:
             for chunk in pdf_file.chunks():
@@ -296,11 +302,10 @@ def upload_pdf(request):
         donnees = parser.extraire()
 
     except PDFTypeInconnu as e:
-        messages.error(request, str(e))
-        return render(request, "bdc/upload.html")
+        motif_echec = str(e)
     except Exception:
-        messages.error(request, "Impossible de lire ce PDF. Vérifiez que le fichier n'est pas corrompu.")
-        return render(request, "bdc/upload.html")
+        logger.exception("Extraction impossible pour le PDF %s", pdf_file.name)
+        motif_echec = "Impossible de lire ce PDF (fichier illisible ou corrompu)."
     finally:
         try:
             os.unlink(tmp_path)
@@ -313,116 +318,90 @@ def upload_pdf(request):
     default_storage.save(media_tmp_name, ContentFile(pdf_file.read()))
 
     # Stockage en session (serialisation JSON-compatible)
-    request.session["bdc_extrait"] = _serialiser_pour_session(donnees)
+    request.session["bdc_extrait"] = _serialiser_pour_session(donnees) if donnees else {}
+    request.session["bdc_extraction_ok"] = donnees is not None
+    request.session["bdc_extraction_motif"] = motif_echec
     request.session["bdc_pdf_name"] = pdf_file.name
     request.session["bdc_pdf_temp"] = media_tmp_name
 
-    bailleur_code = donnees.get("bailleur_code", "")
-    messages.success(request, f"PDF {bailleur_code} importé avec succès.")
+    if donnees is not None:
+        bailleur_code = donnees.get("bailleur_code", "")
+        messages.success(request, f"PDF {bailleur_code} importé avec succès.")
+    else:
+        messages.warning(request, "Format de PDF non reconnu : saisissez le bon à la main.")
+
     return redirect("bdc:nouveau")
 
 
 # ─── Création BDC ─────────────────────────────────────────────────────────────
 
 
+def _initial_creation(donnees: dict) -> dict:
+    """Convertit les données extraites du PDF en valeurs initiales du formulaire."""
+    initial = {cle: valeur for cle, valeur in donnees.items() if valeur not in (None, "")}
+    initial.pop("bailleur_code", None)
+
+    code = donnees.get("bailleur_code")
+    if code:
+        bailleur = Bailleur.objects.filter(code=code).first()
+        if bailleur:
+            initial["bailleur"] = bailleur.pk
+
+    for champ in ("date_emission", "delai_execution"):
+        valeur = _parse_date(donnees.get(champ))
+        if valeur:
+            initial[champ] = valeur
+
+    return initial
+
+
 @login_required
 def creer_bdc(request):
     """
-    GET  → Affiche les données extraites du PDF en lecture seule pour confirmation.
-    POST → Crée le BDC depuis les données en session, crée les lignes, trace l'historique, redirige.
+    GET  → Formulaire pré-rempli par l'extraction, ou vierge si le PDF n'a pas été reconnu.
+    POST → Valide la saisie, crée le BDC et ses lignes, attache le PDF, trace l'historique.
+
+    Tous les champs sont modifiables : la secrétaire corrige ce que le parser a mal lu
+    avant d'enregistrer.
     """
-    donnees_session = request.session.get("bdc_extrait")
-    if not donnees_session:
+    if "bdc_extrait" not in request.session:
         messages.error(request, "Aucun PDF importé. Veuillez d'abord importer un bon de commande.")
         return redirect("bdc:upload")
 
-    donnees = dict(donnees_session)
+    donnees = dict(request.session["bdc_extrait"])
     lignes_session = donnees.pop("lignes_prestation", [])
 
+    contexte = {
+        "donnees": donnees,
+        "lignes_session": lignes_session,
+        "extraction_ok": request.session.get("bdc_extraction_ok", True),
+        "motif_echec": request.session.get("bdc_extraction_motif", ""),
+        "pdf_name": request.session.get("bdc_pdf_name", ""),
+    }
+
     if request.method == "GET":
-        return render(
-            request,
-            "bdc/creer_bdc.html",
-            {
-                "donnees": donnees,
-                "lignes_session": lignes_session,
-            },
-        )
-
-    # POST : création du BDC depuis les données session
-    bailleur_code = donnees.pop("bailleur_code", None)
-    bailleur = None
-    if bailleur_code:
-        try:
-            bailleur = Bailleur.objects.get(code=bailleur_code)
-        except Bailleur.DoesNotExist:
-            messages.error(request, f"Bailleur « {bailleur_code} » introuvable.")
-            return render(
+        initial = _initial_creation(donnees)
+        if donnees.get("bailleur_code") and "bailleur" not in initial:
+            messages.warning(
                 request,
-                "bdc/creer_bdc.html",
-                {
-                    "donnees": donnees_session,
-                    "lignes_session": lignes_session,
-                    "error_message": f"Bailleur « {bailleur_code} » introuvable en base.",
-                },
+                f"Bailleur « {donnees['bailleur_code']} » introuvable en base : choisissez-le dans la liste.",
             )
+        contexte["form"] = BonDeCommandeForm(initial=initial)
+        return render(request, "bdc/creer_bdc.html", contexte)
 
-    numero_bdc = donnees.get("numero_bdc", "").strip()
-    if not numero_bdc:
-        return render(
-            request,
-            "bdc/creer_bdc.html",
-            {
-                "donnees": donnees_session,
-                "lignes_session": lignes_session,
-                "error_message": "Le numéro BDC n'a pas pu être extrait du PDF.",
-            },
-        )
-
-    if BonDeCommande.objects.filter(numero_bdc=numero_bdc).exists():
-        return render(
-            request,
-            "bdc/creer_bdc.html",
-            {
-                "donnees": donnees_session,
-                "lignes_session": lignes_session,
-                "error_message": f"Le BDC n°{numero_bdc} existe déjà dans le système.",
-            },
-        )
-
-    # Conversion des dates (chaînes → objets date)
-    date_emission = _parse_date(donnees.get("date_emission"))
-    delai_execution = _parse_date(donnees.get("delai_execution"))
+    # POST : création du BDC depuis le formulaire
+    form = BonDeCommandeForm(request.POST)
+    if not form.is_valid():
+        contexte["form"] = form
+        contexte["error_message"] = "Veuillez corriger les champs signalés ci-dessous."
+        return render(request, "bdc/creer_bdc.html", contexte)
 
     from django.db import transaction
 
     with transaction.atomic():
-        bdc = BonDeCommande(
-            numero_bdc=numero_bdc,
-            numero_marche=donnees.get("numero_marche", ""),
-            bailleur=bailleur,
-            date_emission=date_emission,
-            programme_residence=donnees.get("programme_residence", ""),
-            adresse=donnees.get("adresse", ""),
-            code_postal=donnees.get("code_postal", ""),
-            ville=donnees.get("ville", ""),
-            logement_numero=donnees.get("logement_numero", ""),
-            logement_type=donnees.get("logement_type", ""),
-            logement_etage=donnees.get("logement_etage", ""),
-            logement_porte=donnees.get("logement_porte", ""),
-            objet_travaux=donnees.get("objet_travaux", ""),
-            delai_execution=delai_execution,
-            occupant_nom=donnees.get("occupant_nom", ""),
-            occupant_telephone=donnees.get("occupant_telephone", ""),
-            occupant_email=donnees.get("occupant_email", ""),
-            emetteur_nom=donnees.get("emetteur_nom", ""),
-            emetteur_telephone=donnees.get("emetteur_telephone", ""),
-            montant_ht=_parse_decimal(donnees.get("montant_ht")),
-            montant_tva=_parse_decimal(donnees.get("montant_tva")),
-            montant_ttc=_parse_decimal(donnees.get("montant_ttc")),
-            cree_par=request.user,
-            statut=StatutChoices.A_TRAITER,
-        )
+        bdc = form.save(commit=False)
+        bdc.cree_par = request.user
+        bdc.statut = StatutChoices.A_TRAITER
         bdc.save()
 
         # Lignes de prestation depuis la session
@@ -449,7 +428,7 @@ def creer_bdc(request):
         enregistrer_action(bdc, request.user, ActionChoices.CREATION)
 
     # Nettoyage session
-    for cle in ("bdc_extrait", "bdc_pdf_name", "bdc_pdf_temp"):
+    for cle in ("bdc_extrait", "bdc_extraction_ok", "bdc_extraction_motif", "bdc_pdf_name", "bdc_pdf_temp"):
         request.session.pop(cle, None)
 
     messages.success(request, f"BDC n°{bdc.numero_bdc} créé avec succès.")

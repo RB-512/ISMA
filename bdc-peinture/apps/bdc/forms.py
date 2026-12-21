@@ -8,12 +8,17 @@ from .models import BonDeCommande, StatutChoices
 class BonDeCommandeForm(forms.ModelForm):
     """
     Formulaire de création / modification d'un BDC.
-    Pré-rempli depuis les données extraites du PDF bailleur.
 
-    Champs exclus (gérés automatiquement) :
-    - statut : déterminé par la logique métier (services.py)
+    Utilisé sur l'écran « Nouveau bon de commande » :
+    - pré-rempli par les données extraites du PDF bailleur quand le format est reconnu ;
+    - vierge (saisie libre) quand le PDF n'a pas pu être analysé.
+    Dans les deux cas, tous les champs restent modifiables avant l'enregistrement.
+
+    Champs exclus (gérés ailleurs) :
+    - statut : logique métier (services.py)
     - cree_par : l'utilisateur connecté
     - pdf_original : géré séparément via la session
+    - sous_traitant / montant_st / pourcentage_st : écran d'attribution
     - created_at / updated_at : auto_now
     """
 
@@ -42,26 +47,16 @@ class BonDeCommandeForm(forms.ModelForm):
             "montant_ht",
             "montant_tva",
             "montant_ttc",
-            "occupation",
-            "type_acces",
-            "acces_complement",
-            "rdv_date",
-            "notes",
-            "sous_traitant",
-            "montant_st",
-            "pourcentage_st",
         ]
         widgets = {
             "date_emission": forms.DateInput(attrs={"type": "date"}),
             "delai_execution": forms.DateInput(attrs={"type": "date"}),
-            "rdv_date": forms.DateTimeInput(attrs={"type": "datetime-local"}, format="%Y-%m-%dT%H:%M"),
             "objet_travaux": forms.Textarea(attrs={"rows": 3}),
-            "notes": forms.Textarea(attrs={"rows": 3}),
         }
 
     def clean_numero_bdc(self) -> str:
         """Bloque la création si le numéro BDC existe déjà en base."""
-        numero = self.cleaned_data.get("numero_bdc", "").strip()
+        numero = (self.cleaned_data.get("numero_bdc") or "").strip()
         if not numero:
             raise forms.ValidationError("Le numéro BDC est obligatoire.")
 

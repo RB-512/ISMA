@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}Confirmer l'import — ISMA{% endblock %}
+{% block title %}Nouveau bon de commande — ISMA{% endblock %}
 
 {% block content %}
 <div class="max-w-4xl mx-auto space-y-6">
@@ -11,140 +11,155 @@
     </div>
     {% endif %}
 
-    {# ── En-tête ── #}
-    <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
-        <div>
-            <h1 class="text-2xl font-bold text-[var(--color-text)]">
-                BDC n&deg;<span class="font-mono">{{ donnees.numero_bdc|default:"—" }}</span>
-            </h1>
-            <p class="text-sm text-[var(--color-text-muted)] mt-1">
-                {{ donnees.bailleur_code|default:"—" }}
-                {% if donnees.numero_marche %}&mdash; March&eacute; {{ donnees.numero_marche }}{% endif %}
-                {% if donnees.date_emission %}&mdash; &eacute;mis le <span class="font-mono">{{ donnees.date_emission }}</span>{% endif %}
-            </p>
-        </div>
+    {# ── Bandeau : résultat de l'analyse du PDF ── #}
+    {% if extraction_ok %}
+    <div class="p-4 bg-accent/10 border border-accent/20 rounded-xl text-sm text-[var(--color-text)]">
+        <strong>PDF analys&eacute; automatiquement.</strong>
+        V&eacute;rifiez les informations ci-dessous et corrigez ce qui a &eacute;t&eacute; mal lu avant d'enregistrer.
+    </div>
+    {% else %}
+    <div class="p-4 bg-warning/10 border border-warning/20 rounded-xl text-sm text-[var(--color-text)]">
+        <strong>Format de PDF non reconnu &mdash; saisie &agrave; la main.</strong>
+        Remplissez les informations du bon ci-dessous.
+        {% if pdf_name %}Le fichier <span class="font-mono">{{ pdf_name }}</span> restera joint au bon.{% endif %}
+        {% if motif_echec %}
+        <span class="block mt-1 text-xs text-[var(--color-text-muted)]">{{ motif_echec }}</span>
+        {% endif %}
+    </div>
+    {% endif %}
 
-        {# Action buttons #}
-        <div class="flex items-center gap-2">
-            <a href="{% url 'bdc:upload' %}"
-               class="px-3 py-1.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text)] text-xs font-medium rounded-lg hover:bg-accent/10 transition-colors">
-                &larr; R&eacute;-importer
-            </a>
-            <form method="post">
-                {% csrf_token %}
+    <form method="post" class="space-y-6">
+        {% csrf_token %}
+
+        {# ── En-tête ── #}
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+            <div>
+                <h1 class="text-2xl font-bold text-[var(--color-text)]">Nouveau bon de commande</h1>
+                <p class="text-sm text-[var(--color-text-muted)] mt-1">
+                    Tous les champs sont modifiables. <span class="text-red-500">*</span> champs obligatoires.
+                </p>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <a href="{% url 'bdc:upload' %}"
+                   class="px-3 py-1.5 bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text)] text-xs font-medium rounded-lg hover:bg-accent/10 transition-colors">
+                    &larr; R&eacute;-importer
+                </a>
                 <button type="submit"
                         class="px-3 py-1.5 bg-accent hover:bg-accent-dark text-white text-xs font-medium rounded-lg transition-all duration-150 shadow-sm hover:shadow-md">
                     Enregistrer le BDC
                 </button>
-            </form>
-        </div>
-    </div>
-
-    {# ── Grid: Localisation + Travaux ── #}
-    <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
-
-        {# Localisation #}
-        <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
-            <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-3">Localisation</h2>
-            <dl class="space-y-2 text-sm">
-                {% if donnees.programme_residence %}
-                <div><dt class="inline text-[var(--color-text-muted)]">R&eacute;sidence :</dt> <dd class="inline text-[var(--color-text)]">{{ donnees.programme_residence }}</dd></div>
-                {% endif %}
-                <div><dt class="inline text-[var(--color-text-muted)]">Adresse :</dt> <dd class="inline text-[var(--color-text)]">{{ donnees.adresse|default:"—" }} {{ donnees.code_postal|default:"" }} {{ donnees.ville|default:"" }}</dd></div>
-                {% if donnees.logement_numero or donnees.logement_type %}
-                <div>
-                    <dt class="inline text-[var(--color-text-muted)]">Logement :</dt>
-                    <dd class="inline text-[var(--color-text)]">
-                        {% if donnees.logement_type %}{{ donnees.logement_type }}{% endif %}
-                        {% if donnees.logement_numero %}n&deg;<span class="font-mono">{{ donnees.logement_numero }}</span>{% endif %}
-                        {% if donnees.logement_etage %} &mdash; &Eacute;tage {{ donnees.logement_etage }}{% endif %}
-                        {% if donnees.logement_porte %} / Porte {{ donnees.logement_porte }}{% endif %}
-                    </dd>
-                </div>
-                {% endif %}
-            </dl>
-        </section>
-
-        {# Travaux #}
-        <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
-            <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-3">Travaux</h2>
-            <dl class="space-y-2 text-sm">
-                <div><dt class="inline text-[var(--color-text-muted)]">Objet :</dt> <dd class="inline text-[var(--color-text)]">{{ donnees.objet_travaux|default:"—" }}</dd></div>
-                {% if donnees.delai_execution %}
-                <div><dt class="inline text-[var(--color-text-muted)]">D&eacute;lai :</dt> <dd class="inline text-[var(--color-text)] font-mono">{{ donnees.delai_execution }}</dd></div>
-                {% endif %}
-            </dl>
-        </section>
-    </div>
-
-    {# ── Contacts ── #}
-    {% if donnees.occupant_nom or donnees.emetteur_nom %}
-    <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
-        <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-3">Contacts</h2>
-        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-            {% if donnees.occupant_nom %}
-            <div>
-                <h3 class="font-medium text-[var(--color-text)] mb-1">Occupant</h3>
-                <dl class="space-y-1">
-                    <div><dt class="inline text-[var(--color-text-muted)]">Nom :</dt> <dd class="inline text-[var(--color-text)]">{{ donnees.occupant_nom }}</dd></div>
-                    {% if donnees.occupant_telephone %}
-                    <div><dt class="inline text-[var(--color-text-muted)]">T&eacute;l :</dt> <dd class="inline text-[var(--color-text)] font-mono">{{ donnees.occupant_telephone }}</dd></div>
-                    {% endif %}
-                    {% if donnees.occupant_email %}
-                    <div><dt class="inline text-[var(--color-text-muted)]">Email :</dt> <dd class="inline text-[var(--color-text)]">{{ donnees.occupant_email }}</dd></div>
-                    {% endif %}
-                </dl>
             </div>
-            {% endif %}
-            {% if donnees.emetteur_nom %}
-            <div>
-                <h3 class="font-medium text-[var(--color-text)] mb-1">&Eacute;metteur bailleur</h3>
-                <dl class="space-y-1">
-                    <div><dt class="inline text-[var(--color-text-muted)]">Nom :</dt> <dd class="inline text-[var(--color-text)]">{{ donnees.emetteur_nom }}</dd></div>
-                    {% if donnees.emetteur_telephone %}
-                    <div><dt class="inline text-[var(--color-text-muted)]">T&eacute;l :</dt> <dd class="inline text-[var(--color-text)] font-mono">{{ donnees.emetteur_telephone }}</dd></div>
-                    {% endif %}
-                </dl>
-            </div>
-            {% endif %}
         </div>
-    </section>
-    {% endif %}
 
-    {# ── Prestations ── #}
-    {% if lignes_session %}
-    <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
-        <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-3">Prestations</h2>
-        <table class="min-w-full divide-y divide-[var(--color-border)]">
-            <thead>
-                <tr class="bg-primary/5 dark:bg-white/5">
-                    <th class="text-left px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">D&eacute;signation</th>
-                    <th class="text-right px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Qt&eacute;</th>
-                    <th class="px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Unit&eacute;</th>
-                    <th class="text-right px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">P.U. HT</th>
-                    <th class="text-right px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Montant HT</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-[var(--color-border)]">
-                {% for ligne in lignes_session %}
-                <tr>
-                    <td class="px-3 py-2 text-sm text-[var(--color-text)]">{{ ligne.designation }}</td>
-                    <td class="px-3 py-2 text-sm text-right font-mono text-[var(--color-text)]">{{ ligne.quantite }}</td>
-                    <td class="px-3 py-2 text-sm text-[var(--color-text)]">{{ ligne.unite }}</td>
-                    <td class="px-3 py-2 text-sm text-right font-mono text-[var(--color-text)]">{{ ligne.prix_unitaire }} &euro;</td>
-                    <td class="px-3 py-2 text-sm text-right font-mono text-[var(--color-text)]">{{ ligne.montant_ht }} &euro;</td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
-        {% if donnees.montant_ht %}
-        <div class="flex justify-end gap-6 mt-3 pt-3 border-t border-[var(--color-border)] text-sm">
-            <span class="text-[var(--color-text-muted)]">Total HT</span>
-            <span class="font-mono font-semibold text-[var(--color-text)]">{{ donnees.montant_ht }} &euro;</span>
+        {% if form.non_field_errors %}
+        <div class="p-4 bg-danger/10 border border-danger/20 rounded-xl text-danger text-sm">
+            {{ form.non_field_errors|join:", " }}
         </div>
         {% endif %}
-    </section>
-    {% endif %}
+
+        {# ── Identification ── #}
+        <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
+            <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-4">Identification</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {% include "bdc/partials/_champ_form.html" with champ=form.numero_bdc %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.bailleur %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.numero_marche %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.date_emission %}
+            </div>
+        </section>
+
+        {# ── Localisation ── #}
+        <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
+            <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-4">Localisation</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {% include "bdc/partials/_champ_form.html" with champ=form.programme_residence %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.adresse %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.code_postal %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.ville %}
+            </div>
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
+                {% include "bdc/partials/_champ_form.html" with champ=form.logement_numero %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.logement_type %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.logement_etage %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.logement_porte %}
+            </div>
+        </section>
+
+        {# ── Travaux ── #}
+        <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
+            <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-4">Travaux</h2>
+            <div class="space-y-4">
+                {% include "bdc/partials/_champ_form.html" with champ=form.objet_travaux %}
+                <div class="md:w-1/2">
+                    {% include "bdc/partials/_champ_form.html" with champ=form.delai_execution %}
+                </div>
+            </div>
+        </section>
+
+        {# ── Contacts ── #}
+        <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
+            <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-4">Contacts</h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {% include "bdc/partials/_champ_form.html" with champ=form.occupant_nom %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.occupant_telephone %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.occupant_email %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.emetteur_nom %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.emetteur_telephone %}
+            </div>
+        </section>
+
+        {# ── Montants ── #}
+        <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
+            <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-4">Montants</h2>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                {% include "bdc/partials/_champ_form.html" with champ=form.montant_ht %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.montant_tva %}
+                {% include "bdc/partials/_champ_form.html" with champ=form.montant_ttc %}
+            </div>
+        </section>
+
+        {# ── Prestations extraites (lecture seule) ── #}
+        <section class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-5">
+            <h2 class="text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider mb-3">Prestations</h2>
+            {% if lignes_session %}
+            <table class="min-w-full divide-y divide-[var(--color-border)]">
+                <thead>
+                    <tr class="bg-primary/5 dark:bg-white/5">
+                        <th class="text-left px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">D&eacute;signation</th>
+                        <th class="text-right px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Qt&eacute;</th>
+                        <th class="px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Unit&eacute;</th>
+                        <th class="text-right px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">P.U. HT</th>
+                        <th class="text-right px-3 py-2 text-xs font-semibold text-[var(--color-text-muted)] uppercase tracking-wider">Montant HT</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-[var(--color-border)]">
+                    {% for ligne in lignes_session %}
+                    <tr>
+                        <td class="px-3 py-2 text-sm text-[var(--color-text)]">{{ ligne.designation }}</td>
+                        <td class="px-3 py-2 text-sm text-right font-mono text-[var(--color-text)]">{{ ligne.quantite }}</td>
+                        <td class="px-3 py-2 text-sm text-[var(--color-text)]">{{ ligne.unite }}</td>
+                        <td class="px-3 py-2 text-sm text-right font-mono text-[var(--color-text)]">{{ ligne.prix_unitaire }} &euro;</td>
+                        <td class="px-3 py-2 text-sm text-right font-mono text-[var(--color-text)]">{{ ligne.montant_ht }} &euro;</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p class="text-sm text-[var(--color-text-muted)]">
+                Aucune prestation d&eacute;taill&eacute;e. Le montant HT ci-dessus suffit pour enregistrer le bon.
+            </p>
+            {% endif %}
+        </section>
+
+        {# ── Enregistrer (bas de page) ── #}
+        <div class="flex justify-end">
+            <button type="submit"
+                    class="px-5 py-2.5 bg-accent hover:bg-accent-dark text-white text-sm font-semibold rounded-lg transition-all duration-150 shadow-sm hover:shadow-md">
+                Enregistrer le BDC
+            </button>
+        </div>
+    </form>
 
 </div>
 {% endblock %}
