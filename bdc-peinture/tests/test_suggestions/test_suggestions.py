@@ -254,3 +254,15 @@ class TestBoutonFlottant:
         contenu = client.get(reverse("account_login")).content.decode()
 
         assert "Une idée ?" not in contenu
+
+
+class TestEntreeDeMenu:
+    def test_lien_dans_le_menu_lateral(self, client_secretaire):
+        contenu = client_secretaire.get(reverse("bdc:index")).content.decode()
+
+        assert f'href="{reverse("suggestions:liste")}"' in contenu
+
+    def test_pas_de_menu_pour_les_anonymes(self, client):
+        contenu = client.get(reverse("account_login")).content.decode()
+
+        assert reverse("suggestions:liste") not in contenu
