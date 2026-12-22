@@ -1,0 +1,37 @@
+# Configuration utilisée dès qu'un certificat existe pour ${DOMAIN}.
+# ${DOMAIN} est remplacé au démarrage par choisir-conf.sh.
+
+# Port 80 : plus rien n'est servi en clair, tout est renvoyé vers HTTPS.
+server {
+    listen 80;
+    server_name _;
+
+    # Seule exception : la vérification Let's Encrypt, nécessaire aux renouvellements.
+    location /.well-known/acme-challenge/ {
+        root /var/www/certbot;
+    }
+
+    # Renvoi vers le domaine, même si l'on est arrivé par l'adresse IP.
+    location / {
+        return 301 https://${DOMAIN}$request_uri;
+    }
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name ${DOMAIN};
+
+    ssl_certificate     /etc/letsencrypt/live/${DOMAIN}/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/${DOMAIN}/privkey.pem;
+
+    # TLS 1.2 et 1.3 uniquement : les versions antérieures sont cassées.
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_prefer_server_ciphers off;
+    ssl_ciphers ECDHE-ECDSA-AES128-GCM-SHA256:ECDHE-RSA-AES128-GCM-SHA256:ECDHE-ECDSA-AES256-GCM-SHA384:ECDHE-RSA-AES256-GCM-SHA384:ECDHE-ECDSA-CHACHA20-POLY1305:ECDHE-RSA-CHACHA20-POLY1305;
+    ssl_session_cache shared:SSL:10m;
+    ssl_session_timeout 1d;
+    ssl_session_tickets off;
+
+    include /etc/nginx/isma/commun.conf;
+}

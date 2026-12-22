@@ -157,8 +157,12 @@ class TestAucuneUrlBrute:
         assert fautifs == []
 
     def test_nginx_refuse_les_dossiers_sensibles(self):
-        """Deuxième barrière, dans la configuration du serveur."""
-        conf = (RACINE / "nginx" / "nginx.conf").read_text(encoding="utf-8")
+        """Deuxième barrière, dans la configuration du serveur.
+
+        Les règles vivent dans commun.conf, inclus par les configurations HTTP
+        et HTTPS ; tests/test_deploiement/test_https.py vérifie cette inclusion.
+        """
+        conf = (RACINE / "nginx" / "commun.conf").read_text(encoding="utf-8")
 
         for bloc in ("location /media/bdc/", "location /media/tmp/"):
             debut = conf.index(bloc)

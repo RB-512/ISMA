@@ -15,6 +15,10 @@ SECURE_HSTS_INCLUDE_SUBDOMAINS = True
 SECURE_HSTS_PRELOAD = True
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 
+# Origines autorisées pour les formulaires (POST). Renseigné par
+# scripts/activer_https.sh sous la forme https://mon-domaine.fr
+CSRF_TRUSTED_ORIGINS = [origine for origine in config("CSRF_TRUSTED_ORIGINS", default="").split(",") if origine]
+
 # Cookies sécurisés
 SESSION_COOKIE_SECURE = True
 CSRF_COOKIE_SECURE = True

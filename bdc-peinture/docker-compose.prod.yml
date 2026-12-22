@@ -4,18 +4,42 @@ services:
     restart: unless-stopped
     ports:
       - "80:80"
+      - "443:443"
+    environment:
+      # Nom de domaine du site, renseigné dans .env. Tant qu'il est vide ou que
+      # le certificat n'existe pas, nginx sert en HTTP (voir choisir-conf.sh).
+      DOMAIN: ${DOMAIN:-}
     volumes:
-      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./nginx:/etc/nginx/isma:ro
+      - ./nginx/choisir-conf.sh:/docker-entrypoint.d/25-isma-conf.sh:ro
       - static_data:/data/static:ro
       - media_data:/data/media:ro
+      - letsencrypt_data:/etc/letsencrypt:ro
+      - certbot_webroot:/var/www/certbot:ro
+    # Recharge la configuration toutes les 6 heures : sans cela, nginx
+    # continuerait de présenter l'ancien certificat après un renouvellement.
+    command: /bin/sh -c "while :; do sleep 6h; nginx -s reload; done & exec nginx -g 'daemon off;'"
     depends_on:
       - web
+
+  # Renouvellement du certificat Let's Encrypt (valable 90 jours, renouvelé
+  # automatiquement à partir de 30 jours avant l'échéance). La première
+  # obtention est faite par scripts/activer_https.sh.
+  certbot:
+    image: certbot/certbot:latest
+    restart: unless-stopped
+    volumes:
+      - letsencrypt_data:/etc/letsencrypt
+      - certbot_webroot:/var/www/certbot
+    entrypoint: /bin/sh -c "trap exit TERM; while :; do certbot renew --webroot --webroot-path=/var/www/certbot --quiet; sleep 12h; done"
 
   web:
     build: .
     restart: unless-stopped
     environment:
-      DJANGO_SETTINGS_MODULE: config.settings.prod_nossl
+      # prod_nossl tant que le site est en HTTP ; scripts/activer_https.sh
+      # bascule cette valeur sur config.settings.prod une fois le certificat obtenu.
+      DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.prod_nossl}
     env_file:
       - .env
     volumes:
@@ -48,3 +72,5 @@ volumes:
   media_data:
   static_data:
   log_data:
+  letsencrypt_data:
+  certbot_webroot:
