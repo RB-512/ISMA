@@ -69,14 +69,27 @@ else
     OPTION_MAIL=(--register-unsafely-without-email)
 fi
 
-echo "=== 4. Site en HTTP, le temps de la vérification ==="
+echo "=== 4. Port 443 ==="
+# Sans cette ouverture, le site resterait injoignable en HTTPS une fois basculé.
+if command -v ufw >/dev/null 2>&1 && ufw status | grep -q "Status: active"; then
+    if ufw status | grep -q "443"; then
+        echo "  le pare-feu autorise déjà le port 443"
+    else
+        echo "  ouverture du port 443 dans le pare-feu (ufw)"
+        ufw allow 443/tcp
+    fi
+else
+    echo "  pas de pare-feu ufw actif : rien à ouvrir"
+fi
+
+echo "=== 5. Site en HTTP, le temps de la vérification ==="
 # Sans certificat, nginx sert en HTTP et laisse passer la vérification
 # Let's Encrypt (/.well-known/acme-challenge/). On s'assure qu'il tourne.
 maj_env DOMAIN "$DOMAINE"
 $COMPOSE up -d nginx web db
 sleep 5
 
-echo "=== 5. Demande du certificat ==="
+echo "=== 6. Demande du certificat ==="
 $COMPOSE run --rm --entrypoint certbot certbot certonly \
     --webroot \
     --webroot-path=/var/www/certbot \
@@ -85,13 +98,13 @@ $COMPOSE run --rm --entrypoint certbot certbot certonly \
     "${OPTION_MAIL[@]}" \
     -d "$DOMAINE"
 
-echo "=== 6. Bascule du site en HTTPS ==="
+echo "=== 7. Bascule du site en HTTPS ==="
 maj_env DJANGO_SETTINGS_MODULE config.settings.prod
 maj_env ALLOWED_HOSTS "$DOMAINE"
 maj_env CSRF_TRUSTED_ORIGINS "https://$DOMAINE"
 $COMPOSE up -d
 
-echo "=== 7. Vérification ==="
+echo "=== 8. Vérification ==="
 sleep 8
 echo -n "  HTTPS      : "
 curl -fsS -o /dev/null -w '%{http_code}\n' "https://$DOMAINE/accounts/login/"
