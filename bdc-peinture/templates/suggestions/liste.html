@@ -1,0 +1,68 @@
+{% extends "base.html" %}
+
+{% block title %}Suggestions — ISMA{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+    <div class="flex flex-wrap items-start justify-between gap-3">
+        <div>
+            <h1 class="text-2xl font-bold text-[var(--color-text)]">Suggestions d'amélioration</h1>
+            <p class="text-sm text-[var(--color-text-muted)] mt-1">
+                Les remarques déposées par l'équipe depuis le bouton « Une idée ? ».
+            </p>
+        </div>
+        <a href="{% url 'suggestions:exporter' %}{% if statut_actif %}?statut={{ statut_actif }}{% endif %}"
+           class="px-4 py-2 bg-accent hover:bg-accent-dark text-white text-sm font-medium rounded-lg transition-colors">
+            Exporter pour le dev
+        </a>
+    </div>
+
+    <div class="flex flex-wrap gap-2">
+        <a href="{% url 'suggestions:liste' %}"
+           class="px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
+                  {% if not statut_actif %}bg-accent text-white border-accent
+                  {% else %}border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface)]{% endif %}">
+            Toutes
+        </a>
+        {% for valeur, libelle, total in onglets %}
+        <a href="?statut={{ valeur }}"
+           class="px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors
+                  {% if statut_actif == valeur %}bg-accent text-white border-accent
+                  {% else %}border-[var(--color-border)] text-[var(--color-text-muted)] hover:bg-[var(--color-surface)]{% endif %}">
+            {{ libelle }} ({{ total }})
+        </a>
+        {% endfor %}
+    </div>
+
+    {% if page_obj.object_list %}
+    <div class="space-y-3">
+        {% for suggestion in page_obj %}
+        {% include "suggestions/partials/_carte.html" with suggestion=suggestion %}
+        {% endfor %}
+    </div>
+
+    {% if page_obj.has_other_pages %}
+    <div class="flex items-center justify-center gap-3 text-sm">
+        {% if page_obj.has_previous %}
+        <a href="?page={{ page_obj.previous_page_number }}{% if statut_actif %}&statut={{ statut_actif }}{% endif %}"
+           class="text-accent hover:underline">Précédent</a>
+        {% endif %}
+        <span class="text-[var(--color-text-muted)]">Page {{ page_obj.number }} / {{ page_obj.paginator.num_pages }}</span>
+        {% if page_obj.has_next %}
+        <a href="?page={{ page_obj.next_page_number }}{% if statut_actif %}&statut={{ statut_actif }}{% endif %}"
+           class="text-accent hover:underline">Suivant</a>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% else %}
+    <div class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-10 text-center">
+        <p class="text-sm text-[var(--color-text-muted)]">
+            Aucune suggestion pour l'instant. Le bouton « Une idée ? », en bas à droite de chaque écran,
+            permet d'en déposer une en quelques secondes.
+        </p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

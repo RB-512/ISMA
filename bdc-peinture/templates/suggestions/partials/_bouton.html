@@ -1,0 +1,30 @@
+{# Bouton flottant : déposer une suggestion depuis n'importe quel écran #}
+<div x-data="{ ouvert: false }" class="fixed bottom-5 right-5 z-40 print:hidden">
+
+    <div x-show="ouvert" x-transition.opacity style="display: none"
+         @click.outside="ouvert = false"
+         class="mb-3 w-[22rem] max-w-[calc(100vw-2.5rem)] rounded-xl border border-[var(--color-border)]
+                bg-[var(--color-surface-card)] shadow-xl overflow-hidden">
+
+        <div class="flex items-center justify-between px-4 py-3 border-b border-[var(--color-border)]">
+            <span class="text-sm font-semibold text-[var(--color-text)]">Une idée d'amélioration ?</span>
+            <button type="button" @click="ouvert = false"
+                    class="text-[var(--color-text-muted)] hover:text-[var(--color-text)] text-lg leading-none">&times;</button>
+        </div>
+
+        <div id="panneau-suggestion" class="p-4"
+             hx-get="{% url 'suggestions:panneau' %}" hx-trigger="intersect once" hx-swap="innerHTML">
+            <p class="text-sm text-[var(--color-text-muted)]">Chargement…</p>
+        </div>
+    </div>
+
+    <button type="button" @click="ouvert = !ouvert"
+            class="flex items-center gap-2 px-4 py-3 rounded-full bg-accent hover:bg-accent-dark text-white
+                   text-sm font-semibold shadow-lg transition-all duration-150">
+        <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="1.8" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round"
+                  d="M12 3a6 6 0 00-3.6 10.8c.5.4.8.9.9 1.5l.1.7h5.2l.1-.7c.1-.6.4-1.1.9-1.5A6 6 0 0012 3zM9.8 19.5h4.4"/>
+        </svg>
+        Une idée ?
+    </button>
+</div>

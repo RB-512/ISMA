@@ -313,6 +313,11 @@
     </main>
     {% endif %}
 
+    {# ── Bouton flottant « Une idée ? » ── #}
+    {% if user.is_authenticated %}
+    {% include "suggestions/partials/_bouton.html" %}
+    {% endif %}
+
     {% block extra_scripts %}{% endblock %}
 
 </body>

@@ -15,6 +15,7 @@ urlpatterns = [
     path("sous-traitants/", include("apps.sous_traitants.urls")),
     path("", include("apps.monitoring.urls")),
     path("", include("apps.changelog.urls")),
+    path("", include("apps.suggestions.urls")),
     path("", include("apps.bdc.urls")),
 ]
 

@@ -1,0 +1,78 @@
+{# Formulaire de dépôt, chargé en HTMX à la première ouverture du panneau #}
+<form hx-post="{% url 'suggestions:creer' %}"
+      hx-encoding="multipart/form-data"
+      hx-target="#panneau-suggestion"
+      hx-swap="innerHTML"
+      @paste.window="coller($event)"
+      x-data="{
+        apercu: '',
+        nomFichier: '',
+        fichierChoisi() {
+            const fichier = this.$refs.fichier.files[0];
+            if (!fichier) { this.retirer(); return; }
+            this.nomFichier = fichier.name;
+            this.apercu = URL.createObjectURL(fichier);
+        },
+        retirer() {
+            this.$refs.fichier.value = '';
+            this.nomFichier = '';
+            this.apercu = '';
+        },
+        coller(evenement) {
+            const element = Array.from(evenement.clipboardData?.items || [])
+                .find(item => item.type.startsWith('image/'));
+            if (!element) return;
+            const image = element.getAsFile();
+            if (!image) return;
+            const transfert = new DataTransfer();
+            transfert.items.add(new File([image], 'capture.png', { type: image.type }));
+            this.$refs.fichier.files = transfert.files;
+            this.fichierChoisi();
+        }
+      }">
+    {% csrf_token %}
+    {{ form.page_url }}
+
+    <label for="{{ form.message.id_for_label }}">Votre suggestion</label>
+    {{ form.message }}
+    {% if form.message.errors %}
+    <p class="mt-1 text-xs text-danger">{{ form.message.errors.0 }}</p>
+    {% endif %}
+
+    <p class="mt-2 text-xs text-[var(--color-text-muted)]">
+        Astuce : faites une capture d'écran, puis collez-la ici avec <strong>Ctrl + V</strong>.
+    </p>
+
+    <input type="file" name="capture" accept="image/*" class="hidden"
+           x-ref="fichier" @change="fichierChoisi()">
+
+    <div class="mt-2 flex items-center gap-2">
+        <button type="button" @click="$refs.fichier.click()"
+                class="px-3 py-1.5 text-xs font-medium rounded-lg border border-[var(--color-border)]
+                       text-[var(--color-text)] hover:bg-[var(--color-surface)] transition-colors">
+            Ajouter une capture
+        </button>
+        <span class="text-xs text-[var(--color-text-muted)] truncate" x-text="nomFichier"></span>
+        <button type="button" x-show="nomFichier" @click="retirer()" style="display: none"
+                class="text-xs text-danger hover:underline">Retirer</button>
+    </div>
+
+    <img x-show="apercu" :src="apercu" alt="Aperçu de la capture" style="display: none"
+         class="mt-2 max-h-40 w-full object-contain rounded-lg border border-[var(--color-border)]">
+
+    {% if form.capture.errors %}
+    <p class="mt-1 text-xs text-danger">{{ form.capture.errors.0 }}</p>
+    {% endif %}
+
+    <button type="submit"
+            class="mt-3 w-full px-4 py-2 bg-accent hover:bg-accent-dark text-white text-sm font-semibold
+                   rounded-lg transition-all duration-150">
+        Envoyer
+    </button>
+
+    <p class="mt-3 text-center text-xs">
+        <a href="{% url 'suggestions:liste' %}" class="text-[var(--color-text-muted)] hover:text-accent hover:underline">
+            Voir les suggestions déjà déposées
+        </a>
+    </p>
+</form>
