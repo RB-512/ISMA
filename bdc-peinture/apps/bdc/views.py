@@ -19,11 +19,11 @@ from django.core.files.storage import default_storage
 from django.core.paginator import Paginator
 from django.db.models import Count, Prefetch, Q, Sum
 from django.db.models.functions import Coalesce
-from django.http import HttpResponse
+from django.http import FileResponse, Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.html import format_html
-from django.utils.http import url_has_allowed_host_and_scheme
+from django.utils.http import content_disposition_header, url_has_allowed_host_and_scheme
 
 from apps.accounts.decorators import group_required
 from apps.pdf_extraction.detector import PDFTypeInconnu, detecter_parser
@@ -467,6 +467,7 @@ def creer_bdc(request):
         "extraction_ok": request.session.get("bdc_extraction_ok", True),
         "motif_echec": request.session.get("bdc_extraction_motif", ""),
         "pdf_name": request.session.get("bdc_pdf_name", ""),
+        "pdf_disponible": bool(request.session.get("bdc_pdf_temp")),
     }
 
     if request.method == "GET":
@@ -1737,6 +1738,59 @@ def _serialiser_pour_session(donnees: dict) -> dict:
         else:
             result[key] = value
     return result
+
+
+# ── Service des PDF (jamais en direct depuis /media/) ────────────────────
+#
+# Les PDF des bons de commande contiennent le nom, le téléphone et l'adresse de
+# locataires. En production, nginx sert /media/ sans passer par Django : il ne
+# connaît pas les sessions, donc une URL /media/bdc/....pdf serait lisible par
+# n'importe qui. Ces deux vues sont le seul chemin d'accès autorisé.
+
+
+def _reponse_pdf(fichier, nom_fichier):
+    """PDF affiché dans le navigateur, sans jamais exposer le chemin réel du fichier."""
+    reponse = FileResponse(fichier, content_type="application/pdf")
+    reponse["Content-Disposition"] = content_disposition_header(False, nom_fichier)
+    reponse["X-Content-Type-Options"] = "nosniff"
+    return reponse
+
+
+@login_required
+def pdf_bdc(request, pk: int):
+    """Sert le PDF d'origine d'un bon de commande, derrière l'authentification."""
+    bdc = get_object_or_404(BonDeCommande, pk=pk)
+
+    if not bdc.pdf_original:
+        raise Http404("Aucun PDF n'est joint à ce bon de commande.")
+
+    try:
+        fichier = bdc.pdf_original.open("rb")
+    except FileNotFoundError as e:
+        logger.warning("PDF manquant sur le disque pour le BDC %s (%s)", bdc.pk, bdc.pdf_original.name)
+        raise Http404("Le PDF de ce bon de commande est introuvable.") from e
+
+    return _reponse_pdf(fichier, os.path.basename(bdc.pdf_original.name))
+
+
+@login_required
+def pdf_import(request):
+    """
+    Sert le PDF en cours d'import, pendant la saisie du bon.
+
+    Le chemin ne vient pas de l'URL mais de la session de l'utilisateur : personne
+    ne peut demander le brouillon d'un collègue.
+    """
+    chemin = request.session.get("bdc_pdf_temp") or ""
+
+    if not chemin.startswith("tmp/") or ".." in chemin:
+        raise Http404("Aucun PDF en cours d'import.")
+
+    if not default_storage.exists(chemin):
+        raise Http404("Le PDF importé n'est plus disponible.")
+
+    nom = request.session.get("bdc_pdf_name") or "bon-de-commande.pdf"
+    return _reponse_pdf(default_storage.open(chemin, "rb"), nom)
 
 
 # ── Preview fiche chantier ST (tel qu'envoyée au ST) ─────────────────────

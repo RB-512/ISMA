@@ -4,7 +4,46 @@
 {% block title %}Nouveau bon de commande — ISMA{% endblock %}
 
 {% block content %}
-<div class="max-w-4xl mx-auto space-y-6">
+{% comment %}
+Double affichage : le PDF d'origine à gauche, la saisie à droite, pour contrôler
+sans changer d'écran. Sur mobile, le PDF passe simplement au-dessus.
+{% endcomment %}
+<div class="max-w-[1700px] mx-auto">
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+
+        {# ── PDF d'origine (collant sur grand écran) ── #}
+        <aside class="lg:col-span-5 lg:sticky lg:top-4">
+            <div class="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)] overflow-hidden">
+                <div class="flex items-center justify-between gap-3 px-3 py-2 border-b border-[var(--color-border)]">
+                    <span class="text-xs font-semibold text-[var(--color-text-muted)] truncate" title="{{ pdf_name }}">
+                        {{ pdf_name|default:"PDF importé" }}
+                    </span>
+                    {% if pdf_disponible %}
+                    <a href="{% url 'bdc:pdf_import' %}" target="_blank" rel="noopener"
+                       class="shrink-0 text-xs font-medium text-accent hover:underline">
+                        Ouvrir en grand
+                    </a>
+                    {% endif %}
+                </div>
+
+                {% if pdf_disponible %}
+                <iframe src="{% url 'bdc:pdf_import' %}"
+                        title="PDF importé : {{ pdf_name }}"
+                        class="w-full h-[55vh] lg:h-[calc(100vh-9rem)] bg-[var(--color-border)]/30"></iframe>
+                {% else %}
+                <div class="flex items-center justify-center h-[30vh] lg:h-[calc(100vh-9rem)] text-[var(--color-text-muted)]">
+                    <div class="text-center px-4">
+                        <svg class="w-12 h-12 mx-auto mb-3 opacity-40" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                        <p class="text-sm">Le PDF importé n'est plus disponible.</p>
+                        <a href="{% url 'bdc:upload' %}" class="text-sm text-accent hover:underline">Ré-importer le fichier</a>
+                    </div>
+                </div>
+                {% endif %}
+            </div>
+        </aside>
+
+        {# ── Saisie ── #}
+        <div class="lg:col-span-7 min-w-0 space-y-6">
 
     {% if error_message %}
     <div class="p-4 bg-danger/10 border border-danger/20 rounded-xl text-danger text-sm">
@@ -244,5 +283,7 @@
         </div>
     </form>
 
+        </div>
+    </div>
 </div>
 {% endblock %}

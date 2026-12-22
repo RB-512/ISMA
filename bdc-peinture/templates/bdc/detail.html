@@ -159,7 +159,7 @@
             </a>
             {% endif %}
             {% if bdc.pdf_original %}
-            <a href="{{ bdc.pdf_original.url }}" target="_blank"
+            <a href="{% url 'bdc:pdf' pk=bdc.pk %}" target="_blank"
                class="px-4 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text)] text-sm font-medium rounded-lg whitespace-nowrap hover:bg-accent/10 transition-colors">
                 Voir le PDF
             </a>

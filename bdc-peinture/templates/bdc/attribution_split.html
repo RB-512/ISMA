@@ -27,7 +27,7 @@
 
         {# ── Left panel: PDF viewer (60%) ── #}
         <div class="w-3/5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)] overflow-hidden flex flex-col"
-             {% if bdc.pdf_original %}x-data="{ vueST: false, urlOriginal: '{{ bdc.pdf_original.url }}', urlST: '{% url 'bdc:pdf_masque_preview' pk=bdc.pk %}' }"
+             {% if bdc.pdf_original %}x-data="{ vueST: false, urlOriginal: '{% url 'bdc:pdf' pk=bdc.pk %}', urlST: '{% url 'bdc:pdf_masque_preview' pk=bdc.pk %}' }"
              x-effect="if (!joindre) vueST = false"{% endif %}>
             {% if bdc.pdf_original %}
             <div class="flex items-center gap-2 px-3 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface)]">

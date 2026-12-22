@@ -48,7 +48,7 @@
         {# ── Left panel: PDF viewer (60%) ── #}
         <div class="w-3/5 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface-card)] overflow-hidden">
             {% if bdc.pdf_original %}
-            <iframe src="{{ bdc.pdf_original.url }}" class="w-full h-full" title="PDF du BDC {{ bdc.numero_bdc }}"></iframe>
+            <iframe src="{% url 'bdc:pdf' pk=bdc.pk %}" class="w-full h-full" title="PDF du BDC {{ bdc.numero_bdc }}"></iframe>
             {% else %}
             <div class="flex items-center justify-center h-full text-[var(--color-text-muted)]">
                 <div class="text-center">
