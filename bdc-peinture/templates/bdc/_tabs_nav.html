@@ -34,7 +34,7 @@
         </a>
         {% endfor %}
 
-        {# Onglet « En attente » : bons bloqués par un tiers, hors des compteurs ci-dessus #}
+        {# Onglet « En attente » : bons bloqués, hors des compteurs ci-dessus #}
         <a href="{% url 'bdc:index' %}?blocage=1"
            hx-get="{% url 'bdc:index' %}?blocage=1"
            hx-target="#isma-table-content"

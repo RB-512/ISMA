@@ -4,7 +4,7 @@
 {% block title %}BDC {{ bdc.numero_bdc }} — ISMA{% endblock %}
 
 {% block content %}
-<div class="max-w-4xl mx-auto space-y-6">
+<div class="max-w-4xl mx-auto space-y-6" x-data="{ attente: false }">
 
     {# ── En-tête ── #}
     <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
@@ -164,6 +164,16 @@
                 Voir le PDF
             </a>
             {% endif %}
+            {% if peut_bloquer and not blocage and bdc.statut != "FACTURE" %}
+            <button type="button" @click="attente = !attente"
+                    class="px-4 py-2 bg-transparent border border-warning/50 text-warning text-sm font-medium rounded-lg whitespace-nowrap hover:bg-warning/10 transition-colors flex items-center gap-1.5">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l2.5 2.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+                </svg>
+                <span x-show="!attente">Mettre en attente</span>
+                <span x-show="attente" style="display: none">Annuler</span>
+            </button>
+            {% endif %}
             {% if bdc.statut == "A_TRAITER" or bdc.statut == "A_FAIRE" %}
             {# Suppression : reservee aux stades ou aucun sous-traitant n'est engage, #}
             {# pour reimporter un bon corrige renvoye par le bailleur. #}
@@ -190,13 +200,13 @@
         </div>
     </div>
 
-    {# ── En attente d'un tiers ── #}
+    {# ── En attente ── #}
     {% if blocage %}
     <section class="bg-orange-50 dark:bg-orange-900/20 rounded-xl border border-orange-200 dark:border-orange-900/40 p-5">
         <div class="flex flex-wrap items-start justify-between gap-3">
             <div>
                 <h2 class="text-sm font-semibold text-orange-900 dark:text-orange-200">
-                    En attente d'un tiers : {{ blocage.get_motif_display }}
+                    En attente : {{ blocage.get_motif_display }}
                 </h2>
                 <p class="mt-1 text-xs text-orange-800 dark:text-orange-300">
                     Depuis le {{ blocage.date_debut|date:"d/m/Y" }}{% if blocage.jours %} ({{ blocage.jours }} jour{{ blocage.jours|pluralize }}){% else %} (aujourd'hui){% endif %},
@@ -226,17 +236,14 @@
     </section>
 
     {% elif peut_bloquer and bdc.statut != "FACTURE" %}
-    <section x-data="{ ouvert: false }"
-             class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-4">
-        <button type="button" @click="ouvert = !ouvert"
-                class="text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors">
-            <span x-show="!ouvert">Ce bon est bloqué par un tiers ?</span>
-            <span x-show="ouvert" style="display: none">Annuler</span>
-        </button>
+    <section x-show="attente" x-transition style="display: none"
+             class="bg-warning/5 rounded-xl border border-warning/30 p-4">
+        <h2 class="text-sm font-semibold text-[var(--color-text)] mb-3">
+            Mettre ce bon en attente
+        </h2>
 
-        <form x-show="ouvert" style="display: none" x-transition
-              method="POST" action="{% url 'bdc:mettre_en_attente' bdc.pk %}"
-              class="mt-3 grid gap-3 md:grid-cols-3">
+        <form method="POST" action="{% url 'bdc:mettre_en_attente' bdc.pk %}"
+              class="grid gap-3 md:grid-cols-3">
             {% csrf_token %}
             <div>
                 <label for="{{ form_attente.motif.id_for_label }}">Motif</label>
@@ -254,10 +261,16 @@
                 <p class="text-xs text-[var(--color-text-muted)]">
                     Le statut ne change pas : le bon sort seulement des listes à traiter, le temps que ça se débloque.
                 </p>
-                <button type="submit"
-                        class="px-4 py-2 bg-warning hover:bg-warning-dark text-white text-sm font-medium rounded-lg whitespace-nowrap transition-all duration-150 shadow-sm hover:shadow-md">
-                    Mettre en attente
-                </button>
+                <div class="flex items-center gap-2 shrink-0">
+                    <button type="button" @click="attente = false"
+                            class="px-4 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text)] text-sm font-medium rounded-lg whitespace-nowrap hover:bg-accent/10 transition-colors">
+                        Annuler
+                    </button>
+                    <button type="submit"
+                            class="px-4 py-2 bg-warning hover:bg-warning-dark text-white text-sm font-medium rounded-lg whitespace-nowrap transition-all duration-150 shadow-sm hover:shadow-md">
+                        Mettre en attente
+                    </button>
+                </div>
             </div>
         </form>
     </section>

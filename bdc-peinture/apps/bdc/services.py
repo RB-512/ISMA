@@ -288,14 +288,16 @@ def mettre_en_attente(
     relance_le: date | None = None,
 ) -> BlocageBDC:
     """
-    Met un BDC en attente d'un tiers, sans toucher à son statut.
+    Met un BDC en attente, sans toucher à son statut.
+
+    L'attente est une cause extérieure à l'entreprise : le statut, lui, ne bouge pas.
 
     Args:
         bdc: Le BDC bloqué
         motif: Une des constantes MotifBlocageChoices
         utilisateur: L'utilisateur qui constate le blocage
         commentaire: Précisions libres (facultatif)
-        relance_le: Date à laquelle relancer le tiers (facultatif)
+        relance_le: Date à laquelle relancer (facultatif)
 
     Returns:
         Le blocage créé

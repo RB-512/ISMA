@@ -15,7 +15,7 @@ def _bdc_actifs():
     """
     BDC sur lesquels on peut agir aujourd'hui.
 
-    Les bons en attente d'un tiers (locataire injoignable, accès refusé...) en
+    Les bons en attente (locataire injoignable, accès refusé...) en
     sont exclus : leur délai ne dépend plus de nous, les signaler en retard
     noierait les vraies alertes.
     """

@@ -5,7 +5,7 @@ Le système SHALL permettre de signaler qu'un bon de commande ne peut pas avance
 
 #### Scenario: Bon bloqué à l'étape d'attribution
 - **WHEN** un bon au statut « À attribuer » est mis en attente avec le motif « Locataire injoignable »
-- **THEN** le bon reste au statut « À attribuer », porte l'indicateur « en attente d'un tiers » et l'action est inscrite à son historique
+- **THEN** le bon reste au statut « À attribuer », porte l'indicateur « en attente » et l'action est inscrite à son historique
 
 #### Scenario: Un seul blocage à la fois
 - **WHEN** une mise en attente est demandée sur un bon déjà en attente
@@ -23,7 +23,7 @@ Le système SHALL permettre de lever l'attente en une action, sans ressaisie. Le
 - **THEN** un second blocage est enregistré sans effacer le premier
 
 ### Requirement: Les bons en attente sortent des listes à traiter
-Le système SHALL exclure les bons en attente d'un tiers des compteurs par statut du tableau de bord, de la liste correspondante, des alertes de délai et de l'export de facturation. Ils SHALL être regroupés dans un onglet « En attente » dédié, avec leur nombre. Une recherche par numéro, adresse ou occupant SHALL retrouver un bon même s'il est en attente.
+Le système SHALL exclure les bons en attente des compteurs par statut du tableau de bord, de la liste correspondante, des alertes de délai et de l'export de facturation. Ils SHALL être regroupés dans un onglet « En attente » dédié, avec leur nombre. Une recherche par numéro, adresse ou occupant SHALL retrouver un bon même s'il est en attente.
 
 #### Scenario: Compteur « À contrôler » assaini
 - **WHEN** un bon « À contrôler » est mis en attente

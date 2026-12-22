@@ -200,7 +200,7 @@ def liste_bdc(request):
             Q(numero_bdc__icontains=recherche) | Q(adresse__icontains=recherche) | Q(occupant_nom__icontains=recherche)
         )
 
-    # Bons en attente d'un tiers : ils ont leur propre onglet et sortent des autres listes,
+    # Bons en attente : ils ont leur propre onglet et sortent des autres listes,
     # sauf en recherche, où l'on doit retrouver un bon quel que soit son état.
     vue_blocage = request.GET.get("blocage") == "1"
     if vue_blocage:
@@ -228,7 +228,7 @@ def liste_bdc(request):
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
 
-    # Compteurs par statut (sur l'ensemble, pas le filtré), hors bons en attente d'un tiers :
+    # Compteurs par statut (sur l'ensemble, pas le filtré), hors bons en attente :
     # ils répondent « on ne peut pas avancer », pas « le travail n'est pas fait ».
     compteurs_qs = BonDeCommande.objects.hors_attente().values("statut").annotate(count=Count("id"))
     compteurs = {s.value: 0 for s in StatutChoices}
@@ -727,7 +727,7 @@ def changer_statut_bdc(request, pk: int):
 
 @group_required("Secretaire", "CDT")
 def mettre_en_attente_bdc(request, pk: int):
-    """POST-only : met le BDC en attente d'un tiers, sans changer son statut."""
+    """POST-only : met le BDC en attente, sans changer son statut."""
     if request.method != "POST":
         return redirect("bdc:detail", pk=pk)
 
@@ -1451,7 +1451,7 @@ def export_facturation(request):
     form_data = request.POST if request.method == "POST" else (request.GET or None)
     form = ExportFacturationForm(form_data)
 
-    # Queryset de base : tous les BDC, sauf ceux en attente d'un tiers — on ne
+    # Queryset de base : tous les BDC, sauf ceux en attente — on ne
     # facture pas un chantier dont on attend encore une réponse extérieure.
     queryset = BonDeCommande.objects.select_related("bailleur", "sous_traitant").all()
     nb_en_attente = queryset.en_attente().count()

@@ -124,14 +124,18 @@
     <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-accent/10 text-accent mb-4">
         <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
     </div>
-    {% if not filtre.form.statut.value %}
-    <p class="text-[var(--color-text-muted)] text-lg mb-4">Aucun bon de commande trouvé</p>
-    <a href="{% url 'bdc:upload' %}"
-       class="inline-flex items-center px-5 py-2.5 bg-accent hover:bg-accent-dark text-white rounded-lg text-sm font-medium transition-all duration-150 shadow-sm hover:shadow-md">
-        Uploader un PDF
-    </a>
-    {% else %}
+    {# L'import se fait depuis « Importer » dans le menu : pas d'upload au milieu d'une liste filtrée. #}
+    {% if vue_blocage %}
+    <p class="text-[var(--color-text-muted)] text-lg">Aucun bon en attente</p>
+    <p class="mt-2 text-sm text-[var(--color-text-muted)]">
+        Les bons mis en attente, faute de pouvoir avancer, se retrouvent ici.
+    </p>
+    {% elif recherche %}
+    <p class="text-[var(--color-text-muted)] text-lg">Aucun bon ne correspond à cette recherche</p>
+    {% elif filtre.form.statut.value %}
     <p class="text-sm text-[var(--color-text-muted)]">Aucun BDC avec ce statut</p>
+    {% else %}
+    <p class="text-[var(--color-text-muted)] text-lg">Aucun bon de commande trouvé</p>
     {% endif %}
 </div>
 {% endif %}

@@ -1,5 +1,5 @@
 """
-Tests de la mise en attente d'un tiers (indicateur posé à côté du statut).
+Tests de la mise en attente (indicateur posé à côté du statut).
 """
 
 from datetime import date, timedelta
@@ -24,7 +24,7 @@ pytestmark = pytest.mark.django_db
 
 @pytest.fixture
 def bdc_bloque(bdc_a_faire, utilisateur_secretaire) -> BonDeCommande:
-    """BDC en attente d'un tiers depuis 5 jours."""
+    """BDC en attente depuis 5 jours."""
     blocage = mettre_en_attente(
         bdc_a_faire,
         MotifBlocageChoices.LOCATAIRE_INJOIGNABLE,
@@ -241,6 +241,28 @@ class TestVuesBlocage:
         assert "Locataire injoignable" in contenu
         assert "Lever l'attente" in contenu
 
+    def test_le_bouton_est_dans_la_barre_d_actions(self, client_secretaire, bdc_a_faire):
+        """Il doit se trouver là où l'utilisateur cherche les actions, pas en texte discret."""
+        contenu = client_secretaire.get(reverse("bdc:detail", args=[bdc_a_faire.pk])).content.decode()
+
+        assert "Mettre en attente" in contenu
+        # Dans l'en-tête, avant le corps de la fiche, et non en texte discret
+        assert contenu.index("Mettre en attente") < contenu.index("Localisation")
+        assert "Ce bon est bloqué" not in contenu
+
+    def test_pas_de_bouton_sur_un_bon_deja_en_attente(self, client_secretaire, bdc_bloque):
+        contenu = client_secretaire.get(reverse("bdc:detail", args=[bdc_bloque.pk])).content.decode()
+
+        assert contenu.count("Mettre en attente") == 0
+
+    def test_pas_de_bouton_sans_les_droits(self, client, bdc_a_faire):
+        User.objects.create_user(username="curieuse", password="x")
+        client.login(username="curieuse", password="x")
+
+        contenu = client.get(reverse("bdc:detail", args=[bdc_a_faire.pk])).content.decode()
+
+        assert "Mettre en attente" not in contenu
+
 
 # ─── Tableau de bord ─────────────────────────────────────────────────────────
 
@@ -264,6 +286,14 @@ class TestTableauDeBord:
         page = client_secretaire.get(reverse("bdc:index"), {"blocage": "1"}).context["page_obj"]
 
         assert list(page.object_list) == [bdc_bloque]
+
+    def test_onglet_vide_sans_proposition_d_import(self, client_secretaire, bdc_a_traiter):
+        """On n'importe pas un bon depuis une liste filtrée : l'import est dans le menu."""
+        contenu = client_secretaire.get(reverse("bdc:index"), {"blocage": "1"}).content.decode()
+
+        assert "Aucun bon en attente" in contenu
+        assert "Uploader un PDF" not in contenu
+        assert reverse("bdc:upload") not in contenu.split("isma-table-content")[-1]
 
     def test_la_recherche_retrouve_un_bon_en_attente(self, client_secretaire, bdc_bloque):
         """On doit pouvoir retrouver un bon par son numéro, quel que soit son état."""

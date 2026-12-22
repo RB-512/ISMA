@@ -140,7 +140,7 @@ class TestListeBDCFiltres:
         client.force_login(utilisateur_secretaire)
         response = client.get(reverse("bdc:index"), {"q": "XXXXNOTFOUND"})
         content = response.content.decode()
-        assert "Aucun bon de commande" in content
+        assert "Aucun bon ne correspond à cette recherche" in content
 
     def test_combinaison_statut_et_recherche(
         self, client, utilisateur_secretaire, bdc_a_traiter, bdc_a_faire, bdc_erilia_marseille
