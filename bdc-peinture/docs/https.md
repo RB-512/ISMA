@@ -83,6 +83,7 @@ docker compose -f docker-compose.prod.yml run --rm --entrypoint certbot certbot 
 | Le script s'arrête à l'étape 2 | Le domaine ne pointe pas (encore) vers le serveur. Un changement DNS peut mettre quelques heures. |
 | « too many failed authorizations » | Trop de tentatives refusées sur ce domaine. Let's Encrypt impose une pause ; attendre une heure. |
 | Le navigateur affiche une erreur de certificat | L'adresse utilisée n'est pas celle du certificat (par exemple l'IP au lieu du domaine). |
+| Le site répond en HTTP mais pas en HTTPS | Le port 443 est fermé. Le script ouvre celui du serveur (ufw), mais pas un pare-feu réseau activé chez l'hébergeur (OVH : rubrique « Firewall Network »). |
 | Boucle de redirection | `DJANGO_SETTINGS_MODULE` est sur `config.settings.prod` alors que nginx sert encore en HTTP. Remettre `config.settings.prod_nossl` dans `.env`. |
 
 ## Revenir en arrière
