@@ -54,3 +54,14 @@ Le système SHALL réserver la mise en attente et sa levée aux groupes Secréta
 #### Scenario: Utilisateur sans groupe
 - **WHEN** un utilisateur authentifié n'appartenant ni au groupe Secrétaire ni au groupe CDT tente de mettre un bon en attente
 - **THEN** l'accès est refusé et le bon reste inchangé
+
+### Requirement: Accès à la mise en attente
+Le système SHALL proposer la mise en attente depuis la fiche du bon et depuis le panneau latéral du tableau de bord, par un bouton placé dans la rangée d'actions, à tous les statuts sauf « Facturé ». Les deux points d'entrée SHALL ouvrir la même fenêtre de saisie (motif, date de relance, précisions). Après validation depuis le panneau, le système SHALL ramener l'utilisateur sur la liste filtrée qu'il consultait.
+
+#### Scenario: Mise en attente depuis le tableau de bord
+- **WHEN** un utilisateur ouvre le panneau latéral d'un bon depuis un onglet filtré et valide la mise en attente
+- **THEN** le bon est mis en attente et l'utilisateur revient sur l'onglet filtré, compteurs à jour
+
+#### Scenario: Bon déjà facturé
+- **WHEN** le panneau latéral ou la fiche d'un bon au statut « Facturé » est affiché
+- **THEN** aucun bouton de mise en attente n'est proposé

@@ -1,0 +1,57 @@
+{# Fenêtre de mise en attente, partagée par la fiche et le panneau du tableau de bord.    #}
+{# x-teleport : le panneau latéral porte une transformation CSS, qui emprisonnerait une   #}
+{# fenêtre « fixed » dans ses 420 px. Déplacée sur <body>, elle couvre bien tout l'écran. #}
+{# Variables : `bdc`, `form_attente`, et `retour` (page où revenir après validation).     #}
+<template x-teleport="body">
+    <div x-show="attente" style="display: none" x-transition.opacity
+         @keydown.escape.window="attente = false"
+         class="fixed inset-0 z-[100] flex items-center justify-center p-4">
+
+        <div class="absolute inset-0 bg-black/50" @click="attente = false"></div>
+
+        <div class="relative w-full max-w-lg rounded-xl bg-[var(--color-surface-card)] border border-[var(--color-border)] shadow-2xl p-5"
+             role="dialog" aria-modal="true" aria-labelledby="titre-attente-{{ bdc.pk }}">
+
+            <h2 id="titre-attente-{{ bdc.pk }}" class="text-base font-bold text-[var(--color-text)]">
+                Mettre ce bon en attente
+            </h2>
+            <p class="mt-1 text-xs text-[var(--color-text-muted)]">
+                BDC n°<span class="font-mono">{{ bdc.numero_bdc }}</span> — le statut
+                « {{ bdc.get_statut_display }} » ne change pas : le bon sort seulement des listes
+                à traiter, le temps que ça se débloque.
+            </p>
+
+            <form method="POST" action="{% url 'bdc:mettre_en_attente' pk=bdc.pk %}" class="mt-4 space-y-3">
+                {% csrf_token %}
+                <input type="hidden" name="next" value="{{ retour }}">
+
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="sm:col-span-2">
+                        <label for="{{ form_attente.motif.id_for_label }}">Motif</label>
+                        {{ form_attente.motif }}
+                    </div>
+                    <div>
+                        <label for="{{ form_attente.relance_le.id_for_label }}">À relancer le</label>
+                        {{ form_attente.relance_le }}
+                    </div>
+                </div>
+
+                <div>
+                    <label for="{{ form_attente.commentaire.id_for_label }}">Précisions</label>
+                    {{ form_attente.commentaire }}
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-1">
+                    <button type="button" @click="attente = false"
+                            class="px-4 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text)] text-sm font-medium rounded-lg hover:bg-accent/10 transition-colors">
+                        Annuler
+                    </button>
+                    <button type="submit"
+                            class="px-4 py-2 bg-warning hover:bg-warning-dark text-white text-sm font-medium rounded-lg transition-all duration-150 shadow-sm hover:shadow-md">
+                        Mettre en attente
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</template>

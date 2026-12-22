@@ -236,44 +236,7 @@
     </section>
 
     {% elif peut_bloquer and bdc.statut != "FACTURE" %}
-    <section x-show="attente" x-transition style="display: none"
-             class="bg-warning/5 rounded-xl border border-warning/30 p-4">
-        <h2 class="text-sm font-semibold text-[var(--color-text)] mb-3">
-            Mettre ce bon en attente
-        </h2>
-
-        <form method="POST" action="{% url 'bdc:mettre_en_attente' bdc.pk %}"
-              class="grid gap-3 md:grid-cols-3">
-            {% csrf_token %}
-            <div>
-                <label for="{{ form_attente.motif.id_for_label }}">Motif</label>
-                {{ form_attente.motif }}
-            </div>
-            <div>
-                <label for="{{ form_attente.relance_le.id_for_label }}">À relancer le</label>
-                {{ form_attente.relance_le }}
-            </div>
-            <div class="md:col-span-3">
-                <label for="{{ form_attente.commentaire.id_for_label }}">Précisions</label>
-                {{ form_attente.commentaire }}
-            </div>
-            <div class="md:col-span-3 flex items-center justify-between gap-3">
-                <p class="text-xs text-[var(--color-text-muted)]">
-                    Le statut ne change pas : le bon sort seulement des listes à traiter, le temps que ça se débloque.
-                </p>
-                <div class="flex items-center gap-2 shrink-0">
-                    <button type="button" @click="attente = false"
-                            class="px-4 py-2 bg-[var(--color-surface-card)] border border-[var(--color-border)] text-[var(--color-text)] text-sm font-medium rounded-lg whitespace-nowrap hover:bg-accent/10 transition-colors">
-                        Annuler
-                    </button>
-                    <button type="submit"
-                            class="px-4 py-2 bg-warning hover:bg-warning-dark text-white text-sm font-medium rounded-lg whitespace-nowrap transition-all duration-150 shadow-sm hover:shadow-md">
-                        Mettre en attente
-                    </button>
-                </div>
-            </div>
-        </form>
-    </section>
+    {% include "bdc/partials/_modale_attente.html" with retour="" %}
     {% endif %}
 
     {# ── Grid: Localisation + Travaux ── #}

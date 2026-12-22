@@ -264,6 +264,74 @@ class TestVuesBlocage:
         assert "Mettre en attente" not in contenu
 
 
+class TestPanneauLateral:
+    """Le panneau du tableau de bord : on doit pouvoir agir sans ouvrir la fiche."""
+
+    def test_le_bouton_est_dans_le_panneau(self, client_secretaire, bdc_a_traiter):
+        contenu = client_secretaire.get(reverse("bdc:detail_sidebar", args=[bdc_a_traiter.pk])).content.decode()
+
+        assert "Mettre en attente" in contenu
+        assert f'action="{reverse("bdc:mettre_en_attente", args=[bdc_a_traiter.pk])}"' in contenu
+
+    @pytest.mark.parametrize(
+        "statut",
+        [StatutChoices.A_TRAITER, StatutChoices.A_FAIRE, StatutChoices.EN_COURS, StatutChoices.A_FACTURER],
+    )
+    def test_le_bouton_est_la_a_chaque_etape(self, client_cdt, bdc_a_faire, statut):
+        """Un bon peut être bloqué à n'importe quelle étape du circuit."""
+        bdc_a_faire.statut = statut
+        bdc_a_faire.save(update_fields=["statut"])
+
+        contenu = client_cdt.get(reverse("bdc:detail_sidebar", args=[bdc_a_faire.pk])).content.decode()
+
+        assert "Mettre en attente" in contenu
+
+    def test_pas_de_bouton_sur_un_bon_facture(self, client_cdt, bdc_a_faire):
+        bdc_a_faire.statut = StatutChoices.FACTURE
+        bdc_a_faire.save(update_fields=["statut"])
+
+        contenu = client_cdt.get(reverse("bdc:detail_sidebar", args=[bdc_a_faire.pk])).content.decode()
+
+        assert "Mettre en attente" not in contenu
+
+    def test_le_panneau_propose_de_lever_l_attente(self, client_secretaire, bdc_bloque):
+        contenu = client_secretaire.get(reverse("bdc:detail_sidebar", args=[bdc_bloque.pk])).content.decode()
+
+        assert "Lever l'attente" in contenu
+        assert "Locataire injoignable" in contenu
+        assert "Mettre en attente" not in contenu
+
+    def test_pas_de_bouton_sans_les_droits(self, client, bdc_a_traiter):
+        User.objects.create_user(username="visiteuse", password="x")
+        client.login(username="visiteuse", password="x")
+
+        contenu = client.get(reverse("bdc:detail_sidebar", args=[bdc_a_traiter.pk])).content.decode()
+
+        assert "Mettre en attente" not in contenu
+
+    def test_retour_sur_l_onglet_d_ou_l_on_vient(self, client_secretaire, bdc_a_faire):
+        reponse = client_secretaire.post(
+            reverse("bdc:mettre_en_attente", args=[bdc_a_faire.pk]),
+            {"motif": MotifBlocageChoices.ACCES_REFUSE, "next": "/?statut=A_FAIRE"},
+        )
+
+        assert reponse["Location"] == "/?statut=A_FAIRE"
+
+    def test_retour_sur_l_onglet_apres_une_levee(self, client_cdt, bdc_bloque):
+        reponse = client_cdt.post(reverse("bdc:lever_attente", args=[bdc_bloque.pk]), {"next": "/?blocage=1"})
+
+        assert reponse["Location"] == "/?blocage=1"
+
+    def test_une_redirection_vers_un_autre_site_est_ignoree(self, client_secretaire, bdc_a_faire):
+        """Garde-fou contre la redirection ouverte."""
+        reponse = client_secretaire.post(
+            reverse("bdc:mettre_en_attente", args=[bdc_a_faire.pk]),
+            {"motif": MotifBlocageChoices.ACCES_REFUSE, "next": "https://exemple-malveillant.test/"},
+        )
+
+        assert reponse["Location"] == reverse("bdc:detail", args=[bdc_a_faire.pk])
+
+
 # ─── Tableau de bord ─────────────────────────────────────────────────────────
 
 

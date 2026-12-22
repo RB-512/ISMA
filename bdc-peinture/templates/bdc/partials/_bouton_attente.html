@@ -1,0 +1,12 @@
+{# Déclencheur « Mettre en attente », format compact : se place dans la rangée de boutons. #}
+{# L'état `attente` est porté par la racine du panneau ; le formulaire est dans _panneau_attente.html. #}
+{% if peut_bloquer and not blocage and bdc.statut != 'FACTURE' %}
+<button type="button" @click="attente = !attente"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-lg border border-warning/50 text-warning hover:bg-warning/10 transition-colors">
+    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l2.5 2.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+    </svg>
+    <span x-show="!attente">Mettre en attente</span>
+    <span x-show="attente" style="display: none">Annuler</span>
+</button>
+{% endif %}

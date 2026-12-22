@@ -558,6 +558,10 @@ def _render_sidebar(request, bdc, error_message=None, success_message=None):
             "success_message": success_message,
             "is_cdt": is_cdt,
             "is_secretaire": is_secretaire,
+            "blocage": bdc.blocage_actif,
+            "form_attente": MiseEnAttenteForm(),
+            "peut_bloquer": is_cdt or is_secretaire,
+            "retour_url": request.META.get("HTTP_REFERER", ""),
         },
     )
     response["HX-Trigger"] = "bdc-updated"
@@ -589,6 +593,9 @@ def detail_sidebar(request, pk: int):
             "form_edition": form_edition,
             "is_cdt": is_cdt,
             "is_secretaire": is_secretaire,
+            "blocage": bdc.blocage_actif,
+            "form_attente": MiseEnAttenteForm(),
+            "peut_bloquer": is_cdt or is_secretaire,
             # HTMX transmet l'URL affichee par le navigateur : permet de revenir sur
             # l'onglet filtre courant apres une suppression, plutot que sur "Tous".
             "retour_url": request.headers.get("HX-Current-URL", ""),
@@ -732,6 +739,7 @@ def mettre_en_attente_bdc(request, pk: int):
         return redirect("bdc:detail", pk=pk)
 
     bdc = get_object_or_404(BonDeCommande, pk=pk)
+    destination = _destination_sure(request, defaut=reverse("bdc:detail", args=[pk]))
     form = MiseEnAttenteForm(request.POST)
 
     if not form.is_valid():
@@ -755,7 +763,7 @@ def mettre_en_attente_bdc(request, pk: int):
     except BlocageInvalide as e:
         messages.error(request, str(e))
 
-    return redirect("bdc:detail", pk=pk)
+    return redirect(destination)
 
 
 @group_required("Secretaire", "CDT")
@@ -765,6 +773,7 @@ def lever_attente_bdc(request, pk: int):
         return redirect("bdc:detail", pk=pk)
 
     bdc = get_object_or_404(BonDeCommande, pk=pk)
+    destination = _destination_sure(request, defaut=reverse("bdc:detail", args=[pk]))
 
     try:
         blocage = lever_attente(bdc, request.user)
@@ -775,7 +784,7 @@ def lever_attente_bdc(request, pk: int):
     except BlocageInvalide as e:
         messages.error(request, str(e))
 
-    return redirect("bdc:detail", pk=pk)
+    return redirect(destination)
 
 
 def _msg_attribution(bdc, reattribution=False):
