@@ -2,7 +2,7 @@ from django import forms
 
 from apps.sous_traitants.models import SousTraitant
 
-from .models import BonDeCommande, StatutChoices
+from .models import BonDeCommande, MotifBlocageChoices, StatutChoices
 
 
 class BonDeCommandeForm(forms.ModelForm):
@@ -188,3 +188,32 @@ class BDCEditionForm(forms.ModelForm):
                     self.add_error("rdv_date", "La date de RDV est obligatoire pour un logement occupé.")
 
         return cleaned
+
+
+class MiseEnAttenteForm(forms.Form):
+    """Mise en attente d'un BDC pour une cause extérieure à l'entreprise."""
+
+    motif = forms.ChoiceField(
+        choices=MotifBlocageChoices.choices,
+        label="Motif",
+        error_messages={
+            "required": "Choisissez un motif de mise en attente.",
+            "invalid_choice": "Ce motif de mise en attente n'existe pas.",
+        },
+    )
+    commentaire = forms.CharField(
+        required=False,
+        label="Précisions",
+        widget=forms.Textarea(
+            attrs={"rows": 2, "placeholder": "Ex : 3 appels sans réponse, courrier envoyé le 20/12."}
+        ),
+    )
+    relance_le = forms.DateField(
+        required=False,
+        label="À relancer le",
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+        help_text="Date à laquelle rappeler le locataire ou le bailleur.",
+    )
+
+    def clean_commentaire(self):
+        return (self.cleaned_data.get("commentaire") or "").strip()

@@ -17,7 +17,7 @@ from django.core.files import File
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
 from django.core.paginator import Paginator
-from django.db.models import Count, Q, Sum
+from django.db.models import Count, Prefetch, Q, Sum
 from django.db.models.functions import Coalesce
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -29,10 +29,11 @@ from apps.accounts.decorators import group_required
 from apps.pdf_extraction.detector import PDFTypeInconnu, detecter_parser
 
 from .filters import BonDeCommandeFilter
-from .forms import AttributionForm, BDCEditionForm, BonDeCommandeForm
+from .forms import AttributionForm, BDCEditionForm, BonDeCommandeForm, MiseEnAttenteForm
 from .models import (
     ActionChoices,
     Bailleur,
+    BlocageBDC,
     BonDeCommande,
     ChecklistItem,
     ChecklistResultat,
@@ -44,11 +45,14 @@ from .models import (
 from .notifications import notifier_st_attribution
 from .services import (
     BDCIncomplet,
+    BlocageInvalide,
     TransitionInvalide,
     annuler_attribution,
     attribuer_st,
     changer_statut,
     enregistrer_action,
+    lever_attente,
+    mettre_en_attente,
     reattribuer_st,
     renvoyer_controle,
     supprimer_bdc,
@@ -181,8 +185,10 @@ SIDEBAR_TRANSITIONS: dict[str, list[str]] = {}
 @login_required
 def liste_bdc(request):
     """Tableau de bord : liste paginée des BDC avec filtres et recherche."""
+    blocages_en_cours = BlocageBDC.objects.filter(date_fin__isnull=True).select_related("cree_par")
     queryset = (
         BonDeCommande.objects.select_related("bailleur", "sous_traitant")
+        .prefetch_related(Prefetch("blocages", queryset=blocages_en_cours, to_attr="blocages_actifs"))
         .annotate(montant_ht_total=Sum("lignes_prestation__montant"))
         .all()
     )
@@ -193,6 +199,14 @@ def liste_bdc(request):
         queryset = queryset.filter(
             Q(numero_bdc__icontains=recherche) | Q(adresse__icontains=recherche) | Q(occupant_nom__icontains=recherche)
         )
+
+    # Bons en attente d'un tiers : ils ont leur propre onglet et sortent des autres listes,
+    # sauf en recherche, où l'on doit retrouver un bon quel que soit son état.
+    vue_blocage = request.GET.get("blocage") == "1"
+    if vue_blocage:
+        queryset = queryset.en_attente()
+    elif not recherche:
+        queryset = queryset.hors_attente()
 
     # Filtre alerte (retard / proche)
     alerte = request.GET.get("alerte", "").strip()
@@ -214,12 +228,14 @@ def liste_bdc(request):
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
 
-    # Compteurs par statut (sur l'ensemble, pas le filtré)
-    compteurs_qs = BonDeCommande.objects.values("statut").annotate(count=Count("id"))
+    # Compteurs par statut (sur l'ensemble, pas le filtré), hors bons en attente d'un tiers :
+    # ils répondent « on ne peut pas avancer », pas « le travail n'est pas fait ».
+    compteurs_qs = BonDeCommande.objects.hors_attente().values("statut").annotate(count=Count("id"))
     compteurs = {s.value: 0 for s in StatutChoices}
     for row in compteurs_qs:
         compteurs[row["statut"]] = row["count"]
     total = sum(compteurs.values())
+    compteur_blocage = BonDeCommande.objects.en_attente().count()
 
     from apps.notifications.alertes import get_bdc_delai_proche, get_bdc_en_retard
 
@@ -241,6 +257,8 @@ def liste_bdc(request):
         "filtre": filtre,
         "recherche": recherche,
         "compteurs": compteurs,
+        "compteur_blocage": compteur_blocage,
+        "vue_blocage": vue_blocage,
         "total": total,
         "statut_choices": StatutChoices,
         "alertes_retard": alertes_retard,
@@ -602,6 +620,9 @@ def detail_bdc(request, pk: int):
             "transitions": transitions,
             "is_cdt": is_cdt,
             "is_secretaire": is_secretaire,
+            "blocage": bdc.blocage_actif,
+            "form_attente": MiseEnAttenteForm(),
+            "peut_bloquer": is_cdt or is_secretaire,
             "retour_url": request.META.get("HTTP_REFERER", ""),
         },
     )
@@ -698,6 +719,59 @@ def changer_statut_bdc(request, pk: int):
     except TransitionInvalide:
         messages.error(request, "Cette transition de statut n'est pas autorisée.")
     except BDCIncomplet as e:
+        messages.error(request, str(e))
+
+    return redirect("bdc:detail", pk=pk)
+
+
+@group_required("Secretaire", "CDT")
+def mettre_en_attente_bdc(request, pk: int):
+    """POST-only : met le BDC en attente d'un tiers, sans changer son statut."""
+    if request.method != "POST":
+        return redirect("bdc:detail", pk=pk)
+
+    bdc = get_object_or_404(BonDeCommande, pk=pk)
+    form = MiseEnAttenteForm(request.POST)
+
+    if not form.is_valid():
+        premier_message = next(iter(form.errors.values()))[0]
+        messages.error(request, premier_message)
+        return redirect("bdc:detail", pk=pk)
+
+    try:
+        blocage = mettre_en_attente(
+            bdc,
+            form.cleaned_data["motif"],
+            request.user,
+            commentaire=form.cleaned_data["commentaire"],
+            relance_le=form.cleaned_data["relance_le"],
+        )
+        messages.success(
+            request,
+            f"BDC n°{bdc.numero_bdc} mis en attente : {blocage.get_motif_display()}. "
+            f"Il reste au statut « {bdc.get_statut_display()} » et sort des listes à traiter.",
+        )
+    except BlocageInvalide as e:
+        messages.error(request, str(e))
+
+    return redirect("bdc:detail", pk=pk)
+
+
+@group_required("Secretaire", "CDT")
+def lever_attente_bdc(request, pk: int):
+    """POST-only : lève l'attente, le bon repart de son statut inchangé."""
+    if request.method != "POST":
+        return redirect("bdc:detail", pk=pk)
+
+    bdc = get_object_or_404(BonDeCommande, pk=pk)
+
+    try:
+        blocage = lever_attente(bdc, request.user)
+        messages.success(
+            request,
+            f"Attente levée après {blocage.jours} jour(s). Le BDC reprend au statut « {bdc.get_statut_display()} ».",
+        )
+    except BlocageInvalide as e:
         messages.error(request, str(e))
 
     return redirect("bdc:detail", pk=pk)
@@ -1376,8 +1450,11 @@ def export_facturation(request):
     form_data = request.POST if request.method == "POST" else (request.GET or None)
     form = ExportFacturationForm(form_data)
 
-    # Queryset de base : tous les BDC
+    # Queryset de base : tous les BDC, sauf ceux en attente d'un tiers — on ne
+    # facture pas un chantier dont on attend encore une réponse extérieure.
     queryset = BonDeCommande.objects.select_related("bailleur", "sous_traitant").all()
+    nb_en_attente = queryset.en_attente().count()
+    queryset = queryset.hors_attente()
 
     # Appliquer les filtres
     if form.is_valid():
@@ -1401,6 +1478,7 @@ def export_facturation(request):
         {
             "form": form,
             "count": count,
+            "nb_en_attente": nb_en_attente,
         },
     )
 

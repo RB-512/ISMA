@@ -1,0 +1,12 @@
+{# Badge « en attente d'un tiers » — posé à côté du statut, jamais à sa place #}
+{% if blocage %}
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold
+             bg-orange-100 text-orange-800 dark:bg-orange-900/40 dark:text-orange-300"
+      title="{{ blocage.get_motif_display }} depuis le {{ blocage.date_debut|date:'d/m/Y' }}{% if blocage.commentaire %} — {{ blocage.commentaire }}{% endif %}">
+    <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M12 8v4l2.5 2.5M21 12a9 9 0 11-18 0 9 9 0 0118 0z"/>
+    </svg>
+    {{ blocage.get_motif_display }}
+    {% if blocage.jours %}<span class="font-mono">{{ blocage.jours }} j</span>{% else %}<span>aujourd'hui</span>{% endif %}
+</span>
+{% endif %}

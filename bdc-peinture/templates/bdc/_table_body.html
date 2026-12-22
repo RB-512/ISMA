@@ -56,6 +56,11 @@
                         {% endif %}">
                         {{ bdc.get_statut_display }}
                     </span>
+                    {% if bdc.blocage_actif %}
+                    <div class="mt-1">
+                        {% include "bdc/partials/_badge_blocage.html" with blocage=bdc.blocage_actif %}
+                    </div>
+                    {% endif %}
                 </td>
                 <td class="px-4 py-3 text-sm font-mono text-[var(--color-text-muted)]">{{ bdc.created_at|date:"d/m/Y" }}</td>
                 <td class="px-4 py-3 text-sm font-mono text-[var(--color-text)] whitespace-nowrap">{{ bdc.date_realisation|date:"d/m/Y"|default:"—" }}</td>

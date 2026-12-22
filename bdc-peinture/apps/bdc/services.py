@@ -10,15 +10,18 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.db import IntegrityError, transaction
+from django.utils import timezone
 
 from apps.sous_traitants.models import SousTraitant
 
 from .models import (
     ActionChoices,
+    BlocageBDC,
     BonDeCommande,
     ChecklistItem,
     HistoriqueAction,
     LigneForfaitAttribution,
+    MotifBlocageChoices,
     StatutChoices,
     TransitionChoices,
 )
@@ -45,6 +48,10 @@ class TransitionInvalide(Exception):  # noqa: N818
 
 class BDCIncomplet(Exception):  # noqa: N818
     """Levée quand un BDC ne remplit pas les conditions pour changer de statut."""
+
+
+class BlocageInvalide(Exception):  # noqa: N818
+    """Levée quand une mise en attente ou une reprise n'a pas lieu d'être."""
 
 
 def _verifier_checklist_transition(bdc, ancien_statut, nouveau_statut):
@@ -271,6 +278,85 @@ def renvoyer_controle(bdc: BonDeCommande, commentaire: str, utilisateur: User) -
 
 
 # ─── Attribution / Réattribution ─────────────────────────────────────────────
+
+
+def mettre_en_attente(
+    bdc: BonDeCommande,
+    motif: str,
+    utilisateur: User,
+    commentaire: str = "",
+    relance_le: date | None = None,
+) -> BlocageBDC:
+    """
+    Met un BDC en attente d'un tiers, sans toucher à son statut.
+
+    Args:
+        bdc: Le BDC bloqué
+        motif: Une des constantes MotifBlocageChoices
+        utilisateur: L'utilisateur qui constate le blocage
+        commentaire: Précisions libres (facultatif)
+        relance_le: Date à laquelle relancer le tiers (facultatif)
+
+    Returns:
+        Le blocage créé
+
+    Raises:
+        BlocageInvalide: Si le bon est déjà en attente ou si le motif est inconnu
+    """
+    if motif not in MotifBlocageChoices.values:
+        raise BlocageInvalide(f"Motif de mise en attente inconnu : '{motif}'.")
+    if bdc.est_bloque:
+        raise BlocageInvalide("Ce bon est déjà en attente.")
+
+    with transaction.atomic():
+        blocage = BlocageBDC.objects.create(
+            bdc=bdc,
+            motif=motif,
+            commentaire=commentaire.strip(),
+            relance_le=relance_le,
+            statut_au_blocage=bdc.statut,
+            cree_par=utilisateur,
+        )
+        enregistrer_action(
+            bdc,
+            utilisateur,
+            ActionChoices.MISE_EN_ATTENTE,
+            {
+                "motif": motif,
+                "commentaire": blocage.commentaire,
+                "relance_le": str(relance_le) if relance_le else None,
+                "statut": bdc.statut,
+            },
+        )
+
+    logger.info("BDC %s mis en attente (%s) par %s", bdc.numero_bdc, motif, utilisateur)
+    return blocage
+
+
+def lever_attente(bdc: BonDeCommande, utilisateur: User) -> BlocageBDC:
+    """
+    Lève la mise en attente : le bon reprend son cours, au statut où il était.
+
+    Raises:
+        BlocageInvalide: Si le bon n'est pas en attente
+    """
+    blocage = bdc.blocage_actif
+    if blocage is None:
+        raise BlocageInvalide("Ce bon n'est pas en attente.")
+
+    with transaction.atomic():
+        blocage.date_fin = timezone.now()
+        blocage.leve_par = utilisateur
+        blocage.save(update_fields=["date_fin", "leve_par"])
+        enregistrer_action(
+            bdc,
+            utilisateur,
+            ActionChoices.LEVEE_ATTENTE,
+            {"motif": blocage.motif, "jours": blocage.jours, "statut": bdc.statut},
+        )
+
+    logger.info("BDC %s : attente levée après %s jour(s) par %s", bdc.numero_bdc, blocage.jours, utilisateur)
+    return blocage
 
 
 def _calculer_montant_st(bdc: BonDeCommande, pourcentage: Decimal) -> Decimal | None:

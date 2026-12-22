@@ -23,6 +23,7 @@
                     {% endif %}">
                     {{ bdc.get_statut_display }}
                 </span>
+                {% include "bdc/partials/_badge_blocage.html" with blocage=blocage %}
                 &mdash; créé le <span class="font-mono">{{ bdc.created_at|date:"d/m/Y" }}</span> par {{ bdc.cree_par.first_name|default:bdc.cree_par.username }}
             </p>
         </div>
@@ -188,6 +189,79 @@
             {% endif %}
         </div>
     </div>
+
+    {# ── En attente d'un tiers ── #}
+    {% if blocage %}
+    <section class="bg-orange-50 dark:bg-orange-900/20 rounded-xl border border-orange-200 dark:border-orange-900/40 p-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+                <h2 class="text-sm font-semibold text-orange-900 dark:text-orange-200">
+                    En attente d'un tiers : {{ blocage.get_motif_display }}
+                </h2>
+                <p class="mt-1 text-xs text-orange-800 dark:text-orange-300">
+                    Depuis le {{ blocage.date_debut|date:"d/m/Y" }}{% if blocage.jours %} ({{ blocage.jours }} jour{{ blocage.jours|pluralize }}){% else %} (aujourd'hui){% endif %},
+                    par {{ blocage.cree_par.first_name|default:blocage.cree_par.username }}.
+                    {% if blocage.relance_le %}
+                    À relancer le <span class="font-semibold">{{ blocage.relance_le|date:"d/m/Y" }}</span>{% if blocage.relance_due %} — <span class="font-semibold">c'est aujourd'hui ou dépassé</span>{% endif %}.
+                    {% endif %}
+                </p>
+                {% if blocage.commentaire %}
+                <p class="mt-2 text-sm text-orange-900 dark:text-orange-200 whitespace-pre-line">{{ blocage.commentaire }}</p>
+                {% endif %}
+                <p class="mt-2 text-xs text-orange-700 dark:text-orange-400">
+                    Le statut reste « {{ bdc.get_statut_display }} » : à la reprise, le bon repart d'ici.
+                </p>
+            </div>
+
+            {% if peut_bloquer %}
+            <form method="POST" action="{% url 'bdc:lever_attente' bdc.pk %}" class="shrink-0">
+                {% csrf_token %}
+                <button type="submit"
+                        class="px-4 py-2 bg-success hover:bg-success-dark text-white text-sm font-medium rounded-lg whitespace-nowrap transition-all duration-150 shadow-sm hover:shadow-md">
+                    Lever l'attente
+                </button>
+            </form>
+            {% endif %}
+        </div>
+    </section>
+
+    {% elif peut_bloquer and bdc.statut != "FACTURE" %}
+    <section x-data="{ ouvert: false }"
+             class="bg-[var(--color-surface-card)] rounded-xl border border-[var(--color-border)] p-4">
+        <button type="button" @click="ouvert = !ouvert"
+                class="text-sm font-medium text-[var(--color-text-muted)] hover:text-[var(--color-text)] transition-colors">
+            <span x-show="!ouvert">Ce bon est bloqué par un tiers ?</span>
+            <span x-show="ouvert" style="display: none">Annuler</span>
+        </button>
+
+        <form x-show="ouvert" style="display: none" x-transition
+              method="POST" action="{% url 'bdc:mettre_en_attente' bdc.pk %}"
+              class="mt-3 grid gap-3 md:grid-cols-3">
+            {% csrf_token %}
+            <div>
+                <label for="{{ form_attente.motif.id_for_label }}">Motif</label>
+                {{ form_attente.motif }}
+            </div>
+            <div>
+                <label for="{{ form_attente.relance_le.id_for_label }}">À relancer le</label>
+                {{ form_attente.relance_le }}
+            </div>
+            <div class="md:col-span-3">
+                <label for="{{ form_attente.commentaire.id_for_label }}">Précisions</label>
+                {{ form_attente.commentaire }}
+            </div>
+            <div class="md:col-span-3 flex items-center justify-between gap-3">
+                <p class="text-xs text-[var(--color-text-muted)]">
+                    Le statut ne change pas : le bon sort seulement des listes à traiter, le temps que ça se débloque.
+                </p>
+                <button type="submit"
+                        class="px-4 py-2 bg-warning hover:bg-warning-dark text-white text-sm font-medium rounded-lg whitespace-nowrap transition-all duration-150 shadow-sm hover:shadow-md">
+                    Mettre en attente
+                </button>
+            </div>
+        </form>
+    </section>
+    {% endif %}
 
     {# ── Grid: Localisation + Travaux ── #}
     <div class="grid grid-cols-1 md:grid-cols-2 gap-6">

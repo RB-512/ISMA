@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.db import models
+from django.utils import timezone
 
 # ─── Upload path ──────────────────────────────────────────────────────────────
 
@@ -132,6 +133,16 @@ class StatutChoices(models.TextChoices):
     FACTURE = "FACTURE", "Facturé"
 
 
+class MotifBlocageChoices(models.TextChoices):
+    """Causes extérieures qui empêchent un bon d'avancer."""
+
+    LOCATAIRE_INJOIGNABLE = "LOCATAIRE_INJOIGNABLE", "Locataire injoignable"
+    ACCES_REFUSE = "ACCES_REFUSE", "Accès refusé"
+    ATTENTE_BAILLEUR = "ATTENTE_BAILLEUR", "Attente réponse du bailleur"
+    ATTENTE_DEVIS = "ATTENTE_DEVIS", "Attente devis complémentaire"
+    AUTRE = "AUTRE", "Autre"
+
+
 class OccupationChoices(models.TextChoices):
     VACANT = "VACANT", "Vacant"
     OCCUPE = "OCCUPE", "Occupé"
@@ -146,6 +157,28 @@ class TypeAccesChoices(models.TextChoices):
 class TypeBonChoices(models.TextChoices):
     SIMPLE = "SIMPLE", "Simple"
     MIXTE = "MIXTE", "Mixte"
+
+
+class BonDeCommandeQuerySet(models.QuerySet):
+    """
+    Filtres partagés sur l'attente d'un tiers.
+
+    Passer par Exists() plutôt que par `blocages__date_fin__isnull` : sur une
+    relation inverse, `isnull=True` est aussi vrai pour les bons qui n'ont
+    aucun blocage, ce qui les écarterait à tort.
+    """
+
+    @staticmethod
+    def _blocage_actif():
+        return BlocageBDC.objects.filter(bdc=models.OuterRef("pk"), date_fin__isnull=True)
+
+    def en_attente(self):
+        """Bons qu'une cause extérieure empêche de faire avancer."""
+        return self.filter(models.Exists(self._blocage_actif()))
+
+    def hors_attente(self):
+        """Bons sur lesquels on peut agir aujourd'hui."""
+        return self.exclude(models.Exists(self._blocage_actif()))
 
 
 class BonDeCommande(models.Model):
@@ -298,6 +331,8 @@ class BonDeCommande(models.Model):
     created_at = models.DateTimeField(auto_now_add=True, verbose_name="Créé le")
     updated_at = models.DateTimeField(auto_now=True, verbose_name="Modifié le")
 
+    objects = BonDeCommandeQuerySet.as_manager()
+
     class Meta:
         verbose_name = "Bon de commande"
         verbose_name_plural = "Bons de commande"
@@ -317,6 +352,24 @@ class BonDeCommande(models.Model):
     def est_pret_pour_attribution(self) -> bool:
         """Vrai si le BDC est en statut À_FAIRE (prêt pour le CDT)."""
         return self.statut == StatutChoices.A_FAIRE
+
+    @property
+    def blocage_actif(self):
+        """
+        La mise en attente en cours, ou None.
+
+        Utilise la liste pré-chargée `blocages_actifs` quand la vue l'a
+        demandée (Prefetch), pour ne pas requêter une fois par ligne de liste.
+        """
+        prefetch = getattr(self, "blocages_actifs", None)
+        if prefetch is not None:
+            return prefetch[0] if prefetch else None
+        return self.blocages.filter(date_fin__isnull=True).first()
+
+    @property
+    def est_bloque(self) -> bool:
+        """Vrai si le bon attend quelque chose qui ne dépend pas de nous."""
+        return self.blocage_actif is not None
 
     @property
     def adresse_complete(self) -> str:
@@ -465,6 +518,8 @@ class ActionChoices(models.TextChoices):
     VALIDATION = "VALIDATION", "Validation réalisation"
     FACTURATION = "FACTURATION", "Passage en facturation"
     RENVOI = "RENVOI", "Renvoi au contrôle"
+    MISE_EN_ATTENTE = "MISE_EN_ATTENTE", "Mise en attente (cause extérieure)"
+    LEVEE_ATTENTE = "LEVEE_ATTENTE", "Reprise après attente"
 
 
 class HistoriqueAction(models.Model):
@@ -505,6 +560,84 @@ class HistoriqueAction(models.Model):
 
     def __str__(self) -> str:
         return f"{self.bdc.numero_bdc} — {self.get_action_display()} par {self.utilisateur} le {self.created_at:%d/%m/%Y %H:%M}"
+
+
+# ─── BlocageBDC ──────────────────────────────────────────────────────────────
+
+
+class BlocageBDC(models.Model):
+    """
+    Mise en attente d'un BDC pour une cause extérieure à l'entreprise.
+
+    Le statut n'est pas modifié : il répond à « où en est le chantier ? », le
+    blocage à « est-ce qu'on peut avancer aujourd'hui ? ». À la levée, le bon
+    repart donc exactement d'où il était.
+
+    L'historique des blocages est conservé (un enregistrement par mise en
+    attente, clos par `date_fin`) : il permettra de chiffrer les jours perdus
+    par bailleur et par motif.
+    """
+
+    bdc = models.ForeignKey(
+        BonDeCommande,
+        on_delete=models.CASCADE,
+        related_name="blocages",
+        verbose_name="BDC",
+    )
+    motif = models.CharField(max_length=30, choices=MotifBlocageChoices.choices, verbose_name="Motif")
+    commentaire = models.TextField(blank=True, verbose_name="Précisions")
+    relance_le = models.DateField(null=True, blank=True, verbose_name="À relancer le")
+    statut_au_blocage = models.CharField(
+        max_length=20,
+        choices=StatutChoices.choices,
+        verbose_name="Statut au moment de la mise en attente",
+    )
+    date_debut = models.DateTimeField(default=timezone.now, db_index=True, verbose_name="Mis en attente le")
+    date_fin = models.DateTimeField(null=True, blank=True, verbose_name="Levé le")
+    cree_par = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="blocages_crees",
+        verbose_name="Mis en attente par",
+    )
+    leve_par = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name="blocages_leves",
+        verbose_name="Levé par",
+    )
+
+    class Meta:
+        ordering = ["-date_debut"]
+        verbose_name = "Mise en attente"
+        verbose_name_plural = "Mises en attente"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["bdc"],
+                condition=models.Q(date_fin__isnull=True),
+                name="un_seul_blocage_actif_par_bdc",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.bdc.numero_bdc} — {self.get_motif_display()} depuis le {self.date_debut:%d/%m/%Y}"
+
+    @property
+    def est_actif(self) -> bool:
+        return self.date_fin is None
+
+    @property
+    def jours(self) -> int:
+        """Durée de l'attente : en cours si le blocage est actif, totale sinon."""
+        fin = self.date_fin or timezone.now()
+        return max((fin - self.date_debut).days, 0)
+
+    @property
+    def relance_due(self) -> bool:
+        """Vrai si la date de relance est atteinte et que le blocage dure toujours."""
+        return bool(self.est_actif and self.relance_le and self.relance_le <= date.today())
 
 
 # ─── ReleveFacturation ───────────────────────────────────────────────────────

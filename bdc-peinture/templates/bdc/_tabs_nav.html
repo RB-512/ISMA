@@ -9,7 +9,7 @@
            hx-push-url="true"
            role="tab"
            class="px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors
-                  {% if not filtre.form.statut.value %}
+                  {% if not filtre.form.statut.value and not vue_blocage %}
                   text-accent border-b-2 border-accent
                   {% else %}
                   text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-b-2 hover:border-[var(--color-border)]
@@ -33,6 +33,24 @@
             <span class="ml-1 font-mono text-xs">({% for k, v in compteurs.items %}{% if k == choix.0 %}{{ v }}{% endif %}{% endfor %})</span>
         </a>
         {% endfor %}
+
+        {# Onglet « En attente » : bons bloqués par un tiers, hors des compteurs ci-dessus #}
+        <a href="{% url 'bdc:index' %}?blocage=1"
+           hx-get="{% url 'bdc:index' %}?blocage=1"
+           hx-target="#isma-table-content"
+           hx-swap="outerHTML"
+           hx-push-url="true"
+           role="tab"
+           title="Bons que l'on ne peut pas faire avancer : locataire injoignable, accès refusé, attente du bailleur..."
+           class="px-4 py-3 text-sm font-medium whitespace-nowrap transition-colors
+                  {% if vue_blocage %}
+                  text-warning border-b-2 border-warning
+                  {% else %}
+                  text-[var(--color-text-muted)] hover:text-[var(--color-text)] hover:border-b-2 hover:border-[var(--color-border)]
+                  {% endif %}">
+            En attente
+            <span class="ml-1 font-mono text-xs">({{ compteur_blocage|default:0 }})</span>
+        </a>
 
         {# ── Alertes délais (alignées à droite) ── #}
         {% if alertes_retard or alertes_proches %}
