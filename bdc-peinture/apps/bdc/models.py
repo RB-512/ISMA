@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import date
 from decimal import Decimal
 
@@ -9,10 +10,16 @@ from django.db import models
 
 
 def pdf_upload_path(instance: "BonDeCommande", filename: str) -> str:
-    """Stocke les PDFs dans bdc/<annee>/<mois>/<numero_bdc>_<filename>."""
+    """
+    Stocke les PDFs dans bdc/<annee>/<mois>/<numero_bdc>_<filename>.
+
+    Certains bailleurs numérotent avec des séparateurs (CDC Habitat : CDE/634/028537) :
+    ils sont remplacés pour ne pas créer de sous-dossiers dans le stockage.
+    """
     today = date.today()
     basename = os.path.basename(filename)
-    return f"bdc/{today.year}/{today.month:02d}/{instance.numero_bdc}_{basename}"
+    numero = re.sub(r"[^\w.-]", "-", instance.numero_bdc or "sans-numero")
+    return f"bdc/{today.year}/{today.month:02d}/{numero}_{basename}"
 
 
 # ─── Bailleur ─────────────────────────────────────────────────────────────────

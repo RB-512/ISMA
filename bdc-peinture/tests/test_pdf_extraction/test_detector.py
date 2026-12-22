@@ -7,7 +7,9 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from apps.pdf_extraction.cdc_parser import CDCParser
 from apps.pdf_extraction.detector import (
+    MARQUEUR_CDC,
     MARQUEUR_ERILIA,
     MARQUEUR_GDH,
     PDFTypeInconnu,
@@ -29,6 +31,18 @@ def _mock_pdf(texte_page1: str):
     mock_pdf.__enter__ = MagicMock(return_value=mock_pdf)
     mock_pdf.__exit__ = MagicMock(return_value=False)
     return mock_pdf
+
+
+@patch("apps.pdf_extraction.detector.pdfplumber.open")
+def test_detection_cdc(mock_open):
+    """Un PDF contenant le marqueur CDC Habitat retourne un CDCParser."""
+    mock_open.return_value = _mock_pdf(
+        f"BON DE COMMANDE N°CDE/634/028537\n{MARQUEUR_CDC} - Société Anonyme d'Économie Mixte"
+    )
+
+    parser = detecter_parser(PDF_FICTIF)
+
+    assert isinstance(parser, CDCParser)
 
 
 @patch("apps.pdf_extraction.detector.pdfplumber.open")

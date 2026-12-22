@@ -1141,6 +1141,8 @@ _TRANSITION_LIBELLES = {
 
 def _parse_date(valeur):
     """Date ISO (input type=date) → date, ou None si vide / invalide."""
+    if isinstance(valeur, date):
+        return valeur
     try:
         return date.fromisoformat((valeur or "").strip())
     except ValueError:

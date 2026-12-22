@@ -1,6 +1,6 @@
 # BDC Peinture
 
-Application Django MVP pour la gestion des bons de commande d'une entreprise de peinture (bailleurs sociaux : GDH, ERILIA...).
+Application Django MVP pour la gestion des bons de commande d'une entreprise de peinture (bailleurs sociaux : GDH, ERILIA, CDC Habitat...).
 Upload PDF du bon de commande bailleur -> extraction automatique des champs et lignes de prestation -> formulaire de creation -> workflow de suivi.
 Utilisateurs : Secretaire (saisie, upload), Chef de Travaux / CDT (validation, suivi chantier).
 
@@ -36,7 +36,7 @@ bdc-peinture/
   config/settings/          # base.py, dev.py, dev_sqlite.py, prod.py, test.py
   apps/
     bdc/                    # Modeles BDC, vues, services, workflow
-    pdf_extraction/         # Parsers PDF (GDH, ERILIA), detecteur auto
+    pdf_extraction/         # Parsers PDF (GDH, ERILIA, CDC Habitat), detecteur auto
     accounts/               # Auth, groupes, decorateur @group_required
     sous_traitants/         # Gestion sous-traitants
     notifications/          # SMS (Twilio/OVH), Email

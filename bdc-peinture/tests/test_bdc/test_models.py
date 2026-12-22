@@ -122,3 +122,24 @@ class TestHistoriqueAction:
         assert historique.action == "STATUT_CHANGE"
         assert historique.details["ancien_statut"] == StatutChoices.A_TRAITER
         assert historique.details["nouveau_statut"] == StatutChoices.A_FAIRE
+
+
+class TestPdfUploadPath:
+    """Le chemin de stockage du PDF ne doit jamais créer de sous-dossiers."""
+
+    def test_numero_avec_slashes_ne_cree_pas_de_sous_dossiers(self):
+        from apps.bdc.models import BonDeCommande, pdf_upload_path
+
+        bdc = BonDeCommande(numero_bdc="CDE/634/028537")
+
+        chemin = pdf_upload_path(bdc, "bon.pdf")
+
+        assert chemin.count("/") == 3  # bdc/<annee>/<mois>/<fichier>
+        assert chemin.endswith("CDE-634-028537_bon.pdf")
+
+    def test_numero_simple_inchange(self):
+        from apps.bdc.models import BonDeCommande, pdf_upload_path
+
+        bdc = BonDeCommande(numero_bdc="450056")
+
+        assert pdf_upload_path(bdc, "bon.pdf").endswith("450056_bon.pdf")

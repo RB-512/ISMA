@@ -12,6 +12,7 @@ from .base import PDFParser
 
 MARQUEUR_GDH = "GRAND DELTA HABITAT"
 MARQUEUR_ERILIA = "ERILIA"
+MARQUEUR_CDC = "CDC HABITAT"
 
 
 class PDFTypeInconnu(Exception):  # noqa: N818
@@ -32,6 +33,7 @@ def detecter_parser(pdf_path: str | Path) -> PDFParser:
         PDFTypeInconnu: Si le type de bailleur ne peut pas être détecté
     """
     # Import local pour éviter tout risque de circularité
+    from .cdc_parser import CDCParser
     from .erilia_parser import ERILIAParser
     from .gdh_parser import GDHParser
 
@@ -49,6 +51,9 @@ def detecter_parser(pdf_path: str | Path) -> PDFParser:
 
     if MARQUEUR_ERILIA in texte_upper:
         return ERILIAParser(pdf_path)
+
+    if MARQUEUR_CDC in texte_upper:
+        return CDCParser(pdf_path)
 
     # Fallback : chercher un bailleur configurable via marqueur_detection
     try:
@@ -69,7 +74,7 @@ def detecter_parser(pdf_path: str | Path) -> PDFParser:
     except Exception:
         bailleurs_custom = []
 
-    formats = ["GDH", "ERILIA"] + bailleurs_custom
+    formats = ["GDH", "ERILIA", "CDC"] + bailleurs_custom
     formats_str = ", ".join(formats)
 
     raise PDFTypeInconnu(f"Type de PDF non reconnu pour '{pdf_path.name}'. Formats supportés : {formats_str}")

@@ -49,8 +49,8 @@ class BonDeCommandeForm(forms.ModelForm):
             "montant_ttc",
         ]
         widgets = {
-            "date_emission": forms.DateInput(attrs={"type": "date"}),
-            "delai_execution": forms.DateInput(attrs={"type": "date"}),
+            "date_emission": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
+            "delai_execution": forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
             "objet_travaux": forms.Textarea(attrs={"rows": 3}),
         }
 
@@ -127,12 +127,12 @@ class ExportFacturationForm(forms.Form):
     date_du = forms.DateField(
         required=False,
         label="Date réalisation du",
-        widget=forms.DateInput(attrs={"type": "date"}),
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
     )
     date_au = forms.DateField(
         required=False,
         label="Date réalisation au",
-        widget=forms.DateInput(attrs={"type": "date"}),
+        widget=forms.DateInput(attrs={"type": "date"}, format="%Y-%m-%d"),
     )
 
 
